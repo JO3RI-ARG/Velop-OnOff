@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wi-Fi">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>Wi-Fi</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzRjNzU5IiBzdHJva2Utd2lkdGg9IjUuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMTIgMzEgUTMyIDEzIDUyIDMxIiAvPjxwYXRoIGQ9Ik0xOSAzOC41IFEzMiAyNyA0NSAzOC41IiAvPjxwYXRoIGQ9Ik0yNiA0NiBRMzIgNDEgMzggNDYiIC8+PC9nPjxjaXJjbGUgY3g9IjMyIiBjeT0iNTMiIHI9IjQiIGZpbGw9IiMzNGM3NTkiLz48L3N2Zz4K">
+<link rel="apple-touch-icon" href="data:image/png;base64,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">
+<style>
+  :root {
+    --bg: #f2f2f7; --card: #ffffff; --text: #000000; --muted: #8e8e93;
+    --track-off: #e9e9eb; --on: #34c759;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000000; --card: #1c1c1e; --text: #ffffff; --track-off: #39393d; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .card {
+    background: var(--card); border-radius: 28px; padding: 40px 32px 32px;
+    width: 100%; max-width: 340px; text-align: center;
+    box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  .icon { width: 96px; height: 96px; display: block; margin: 0 auto 12px; transition: opacity .25s; }
+  .icon.hidden { display: none; }
+  h1 { font-size: 28px; font-weight: 700; margin: 0 0 4px; letter-spacing: -.3px; }
+  #msg { color: var(--muted); font-size: 15px; min-height: 20px; margin: 0 0 28px; }
+
+  /* iOS-style switch */
+  .switch {
+    position: relative; display: inline-block; width: 102px; height: 62px;
+    border: 0; padding: 0; border-radius: 31px; background: var(--track-off);
+    cursor: pointer; transition: background .3s ease;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 4px; left: 4px;
+    width: 54px; height: 54px; border-radius: 50%; background: #fff;
+    box-shadow: 0 3px 8px rgba(0,0,0,.15), 0 3px 1px rgba(0,0,0,.06);
+    transition: transform .3s cubic-bezier(.3,1.4,.6,1);
+  }
+  .switch[aria-checked="true"] { background: var(--on); }
+  .switch[aria-checked="true"]::after { transform: translateX(40px); }
+  .switch:disabled { opacity: .5; cursor: default; }
+  .switch.busy::after { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(52,199,89,.25); } }
+</style>
+</head>
+<body>
+  <main class="card">
+    <img id="img-on"  class="icon hidden" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzRjNzU5IiBzdHJva2Utd2lkdGg9IjUuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMTIgMzEgUTMyIDEzIDUyIDMxIiAvPjxwYXRoIGQ9Ik0xOSAzOC41IFEzMiAyNyA0NSAzOC41IiAvPjxwYXRoIGQ9Ik0yNiA0NiBRMzIgNDEgMzggNDYiIC8+PC9nPjxjaXJjbGUgY3g9IjMyIiBjeT0iNTMiIHI9IjQiIGZpbGw9IiMzNGM3NTkiLz48L3N2Zz4K">
+    <img id="img-off" class="icon"        alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOGU4ZTkzIiBzdHJva2Utd2lkdGg9IjUuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMTIgMzEgUTMyIDEzIDUyIDMxIiAvPjxwYXRoIGQ9Ik0xOSAzOC41IFEzMiAyNyA0NSAzOC41IiAvPjxwYXRoIGQ9Ik0yNiA0NiBRMzIgNDEgMzggNDYiIC8+PC9nPjxjaXJjbGUgY3g9IjMyIiBjeT0iNTMiIHI9IjQiIGZpbGw9IiM4ZThlOTMiLz48cGF0aCBkPSJNMTMgMTEgTDUxIDU3IiBzdHJva2U9IiNmZjNiMzAiIHN0cm9rZS13aWR0aD0iNS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48L3N2Zz4K">
+    <h1 id="state">Wi-Fi</h1>
+    <p id="msg">Checking…</p>
+    <button id="switch" class="switch" role="switch" aria-checked="false"
+            aria-label="Wi-Fi" disabled onclick="toggle()"></button>
+  </main>
+
+<script>
+// Address of your OpenWrt router or access point: change this to fit your own setup.
+const ROUTER = '192.168.1.1';
+// Same origin when the page is served by the router itself, otherwise call it directly.
+const BASE = location.hostname === ROUTER ? '' : 'http://' + ROUTER;
+const URL_CGI = BASE + '/cgi-bin/wifi';
+
+const $ = id => document.getElementById(id);
+let current = null;
+
+function show(state, note) {
+  current = state;
+  const on = state === 'on';
+  $('switch').setAttribute('aria-checked', on);
+  $('switch').disabled = false;
+  $('switch').classList.remove('busy');
+  $('img-on').classList.toggle('hidden', !on);
+  $('img-off').classList.toggle('hidden', on);
+  $('state').textContent = on ? 'Wi-Fi is on' : 'Wi-Fi is off';
+  $('msg').textContent = note || '';
+}
+
+function unreachable() {
+  current = null;
+  $('switch').disabled = true;
+  $('switch').classList.remove('busy');
+  $('state').textContent = 'Router not reachable';
+  $('msg').textContent = 'Are you on the home network?';
+}
+
+async function load() {
+  try {
+    const r = await fetch(URL_CGI, { cache: 'no-store' });
+    show((await r.json()).wifi);
+  } catch (e) {
+    unreachable();
+  }
+}
+
+async function toggle() {
+  if (!current) return;
+  const cmd = current === 'on' ? 'off' : 'on';
+  // move the switch straight away, like iOS does
+  $('switch').setAttribute('aria-checked', cmd === 'on');
+  $('switch').disabled = true;
+  $('switch').classList.add('busy');
+  $('msg').textContent = cmd === 'off'
+    ? 'Switching off… this phone may lose the connection.'
+    : 'Switching on… takes about 30 seconds.';
+  try {
+    const r = await fetch(URL_CGI + '?cmd=' + cmd, { method: 'POST', cache: 'no-store' });
+    show((await r.json()).wifi, cmd === 'on' ? 'Network visible again in about 30 seconds.' : '');
+  } catch (e) {
+    if (cmd === 'off') show('off', 'Switched off.');
+    else { show(current, 'No answer from the router.'); }
+  }
+}
+
+load();
+</script>
+</body>
+</html>
