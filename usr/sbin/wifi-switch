@@ -2,15 +2,22 @@
 # /usr/sbin/wifi-switch - switch all Wi-Fi radios on or off, with LED feedback
 #
 #   wifi-switch on|off|toggle [delay]   switch; delay = seconds before the radios really change
-#   wifi-switch state                   print "on" or "off"
+#   wifi-switch state                   saved setting: on or off
+#   wifi-switch status                  real state: on, off, starting, stopping or error
+#   wifi-switch led                     set the LED to match the current setting (used at boot)
 #
-# LED feedback (about 5 seconds, then the LED goes back to what it was doing):
-#   Wi-Fi off -> red pulsing
-#   Wi-Fi on  -> green pulsing
-# Only the red and green LEDs are used; any other LED (e.g. blue) is left alone.
+# Router LED (only the red and green LEDs are used; any other LED, e.g. blue, is left alone):
+#   red blinking (dimmed), stays on     Wi-Fi off
+#   yellow blinking                     radios starting or stopping
+#   green blinking for 5 seconds        all radios really on; then red and green go off again
+#   yellow and red alternating          radios did not start or stop in time
 
 RADIOS="radio0 radio1 radio2"   # check with: uci show wireless | grep '=wifi-device'
-PULSE_SECONDS=5
+OFF_BRIGHTNESS=40               # brightness of the red blink while Wi-Fi is off (0-255)
+ON_SECONDS=5                    # green blink when the radios are really on
+TIMEOUT_ON=180                  # seconds to wait for the radios to start (DFS channels can be slow)
+TIMEOUT_OFF=30                  # seconds to wait for the radios to stop
+WATCH_MAX=900                   # after a timeout, keep checking up to this many seconds in total
 
 # LEDs, see: ls /sys/class/leds
 # Leave empty to use the first LED with "red" or "green" in its name.
@@ -18,129 +25,139 @@ LED_RED=""
 LED_GREEN=""
 
 LED_DIR=/sys/class/leds
-PIDFILE=/var/run/wifi-switch-led.pid
-SAVED=/var/run/wifi-switch-led.saved
+NET_DIR=/sys/class/net
+RUN=/var/run/wifi-switch
+
+mkdir -p "$RUN"
+
+# ---------- state ----------
 
 state() {
 	if [ "$(uci -q get wireless.${RADIOS%% *}.disabled)" = "1" ]; then echo off; else echo on; fi
 }
+
+# number of radios that are really up: radio up and all its interfaces running
+radios_up() {
+	st=$(ubus call network.wireless status 2>/dev/null)
+	n=0
+	for r in $RADIOS; do
+		[ "$(echo "$st" | jsonfilter -e "@.$r.up" 2>/dev/null)" = "true" ] || continue
+		ifs=$(echo "$st" | jsonfilter -e "@.$r.interfaces[*].ifname" 2>/dev/null)
+		[ -n "$ifs" ] || continue
+		ok=1
+		for i in $ifs; do
+			case "$(cat "$NET_DIR/$i/operstate" 2>/dev/null)" in
+				''|down|dormant|lowerlayerdown|notpresent) ok=0 ;;
+			esac
+		done
+		[ $ok = 1 ] && n=$((n + 1))
+	done
+	echo $n
+}
+
+radio_count() { set -- $RADIOS; echo $#; }
+
+status() {
+	if [ -e "$RUN/error" ]; then echo error; return; fi
+	up=$(radios_up)
+	if [ "$(state)" = "on" ]; then
+		if [ "$up" -eq "$(radio_count)" ]; then echo on; else echo starting; fi
+	else
+		if [ "$up" -eq 0 ]; then echo off; else echo stopping; fi
+	fi
+}
+
+# ---------- LEDs ----------
 
 find_led() {
 	for l in "$LED_DIR"/*"$1"*; do
 		[ -e "$l/brightness" ] && { echo "$l"; return; }
 	done
 }
-
 [ -n "$LED_RED" ]   || LED_RED=$(find_led red)
 [ -n "$LED_GREEN" ] || LED_GREEN=$(find_led green)
-ALL_LEDS="$LED_RED $LED_GREEN"
 
-# set LEDs ($2...) to a brightness in percent ($1)
-led_set() {
-	pct=$1; shift
-	for l in "$@"; do
-		[ -n "$l" ] || continue
-		max=$(cat "$l/max_brightness" 2>/dev/null || echo 255)
-		echo $(( max * pct / 100 )) > "$l/brightness"
+led_off() {
+	[ -e "$1/brightness" ] || return
+	echo none > "$1/trigger"; echo 0 > "$1/brightness"
+}
+led_steady() {  # led brightness
+	[ -e "$1/brightness" ] || return
+	echo none > "$1/trigger"; echo "$2" > "$1/brightness"
+}
+led_blink() {   # led brightness   (0.5 s on, 0.5 s off, done by the kernel)
+	[ -e "$1/brightness" ] || return
+	echo timer > "$1/trigger"
+	echo 500 > "$1/delay_on"; echo 500 > "$1/delay_off"
+	echo "$2" > "$1/brightness"
+}
+
+show_off()    { led_off "$LED_GREEN"; led_blink "$LED_RED" "$OFF_BRIGHTNESS"; }
+show_busy()   { led_off "$LED_RED"; led_off "$LED_GREEN"
+                led_blink "$LED_RED" 255; led_blink "$LED_GREEN" 255; }      # yellow
+show_error()  { led_steady "$LED_RED" 255; led_blink "$LED_GREEN" 255; }      # yellow / red
+show_ok()     { led_off "$LED_RED"; led_blink "$LED_GREEN" 255; }
+show_normal() { led_off "$LED_RED"; led_off "$LED_GREEN"; }
+
+# ---------- watcher: apply, wait for the radios, show the result ----------
+
+follow() {   # target(on|off) delay apply(1|0)
+	target=$1 delay=$2 apply=$3
+	rm -f "$RUN/error"
+	show_busy
+	[ "$delay" -gt 0 ] && sleep "$delay"
+	[ "$apply" = 1 ] && wifi
+	if [ "$target" = "on" ]; then timeout=$TIMEOUT_ON; else timeout=$TIMEOUT_OFF; fi
+	total=$(radio_count)
+	t=0
+	while [ $t -lt "$WATCH_MAX" ]; do
+		up=$(radios_up)
+		if [ "$target" = "on" ] && [ "$up" -eq "$total" ]; then
+			rm -f "$RUN/error"
+			logger -t wifi-switch "all radios are on"
+			show_ok; sleep "$ON_SECONDS"; show_normal
+			return
+		fi
+		if [ "$target" = "off" ] && [ "$up" -eq 0 ]; then
+			rm -f "$RUN/error"
+			logger -t wifi-switch "all radios are off"
+			show_off
+			return
+		fi
+		if [ $t -ge "$timeout" ] && [ ! -e "$RUN/error" ]; then
+			touch "$RUN/error"
+			logger -t wifi-switch "radios did not switch $target within $timeout seconds ($up of $total up)"
+			show_error
+		fi
+		sleep 2; t=$((t + 2))
 	done
 }
 
-# remember trigger + brightness of every LED (only if not already remembered)
-led_save() {
-	[ -s "$SAVED" ] && return
-	for l in $ALL_LEDS; do
-		trig=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$l/trigger" 2>/dev/null)
-		echo "$l|${trig:-none}|$(cat "$l/brightness")"
-	done > "$SAVED"
+start_watch() {
+	if [ -s "$RUN/pid" ]; then kill "$(cat "$RUN/pid")" 2>/dev/null; fi
+	( follow "$@"; rm -f "$RUN/pid" ) </dev/null >/dev/null 2>&1 &
+	echo $! > "$RUN/pid"
 }
 
-led_restore() {
-	[ -s "$SAVED" ] || return
-	while IFS='|' read -r l trig bright; do
-		echo none > "$l/trigger"
-		echo "$bright" > "$l/brightness"
-		[ "$trig" = "none" ] || echo "$trig" > "$l/trigger"
-	done < "$SAVED"
-	rm -f "$SAVED"
-}
-
-# does LED $2 offer trigger $1?
-has_trigger() {
-	grep -qw "$1" "$2/trigger" 2>/dev/null
-}
-
-# soft pulse of the given LEDs for PULSE_SECONDS
-# Uses the best method this device offers:
-#   1. kernel "pattern" trigger (smooth fade done by the kernel)
-#   2. a shell loop with short sleeps (sleep 0.05 or usleep)
-#   3. kernel "timer" trigger (blinks instead of fading)
-#   4. steady colour
-pulse() {
-	led_save
-	for l in $ALL_LEDS; do echo none > "$l/trigger"; echo 0 > "$l/brightness"; done
-
-	if has_trigger pattern "$1"; then
-		for l in "$@"; do
-			max=$(cat "$l/max_brightness" 2>/dev/null || echo 255)
-			echo pattern > "$l/trigger"
-			echo "0 500 $max 500" > "$l/pattern"     # fade up 0.5 s, down 0.5 s
-		done
-		sleep "$PULSE_SECONDS"
-	elif step=$(short_sleep); [ -n "$step" ]; then
-		# one breath is about 1 second
-		levels="0 2 6 12 20 32 46 62 80 100 80 62 46 32 20 12 6 2"
-		n=0
-		while [ $n -lt "$PULSE_SECONDS" ]; do
-			for p in $levels; do led_set "$p" "$@"; $step; done
-			n=$((n + 1))
-		done
-	elif has_trigger timer "$1"; then
-		for l in "$@"; do
-			echo timer > "$l/trigger"
-			echo 500 > "$l/delay_on"; echo 500 > "$l/delay_off"
-		done
-		sleep "$PULSE_SECONDS"
-	else
-		led_set 100 "$@"; sleep "$PULSE_SECONDS"
-	fi
-	led_restore
-}
-
-# command for a 0.05 s pause, or nothing if this device cannot do that
-short_sleep() {
-	if sleep 0.01 2>/dev/null; then echo "sleep 0.05"
-	elif command -v usleep >/dev/null 2>&1; then echo "usleep 50000"
-	fi
-}
-
-start_pulse() {
-	[ -n "$LED_RED" ] && [ -n "$LED_GREEN" ] || return   # LEDs not found: no feedback
-	if [ -s "$PIDFILE" ]; then kill "$(cat "$PIDFILE")" 2>/dev/null; fi
-	case "$1" in
-		red)   set -- "$LED_RED" ;;
-		green) set -- "$LED_GREEN" ;;
-	esac
-	( pulse "$@"; rm -f "$PIDFILE" ) </dev/null >/dev/null 2>&1 &
-	echo $! > "$PIDFILE"
-}
+# ---------- main ----------
 
 cmd=$1
 delay=${2:-0}
 case "$delay" in ''|*[!0-9]*) delay=0 ;; esac
 
 case "$cmd" in
-	state)  state; exit 0 ;;
+	state)  state;  exit 0 ;;
+	status) status; exit 0 ;;
+	led)    start_watch "$(state)" 0 0; exit 0 ;;
 	toggle) if [ "$(state)" = "on" ]; then cmd=off; else cmd=on; fi ;;
 	on|off) ;;
-	*)      echo "usage: wifi-switch on|off|toggle [delay] | state" >&2; exit 1 ;;
+	*)      echo "usage: wifi-switch on|off|toggle [delay] | state | status | led" >&2; exit 1 ;;
 esac
 
 if [ "$cmd" = "on" ]; then disabled=0; else disabled=1; fi
 for r in $RADIOS; do uci set wireless.$r.disabled=$disabled; done
 uci commit wireless
+rm -f "$RUN/error"
 logger -t wifi-switch "Wi-Fi $cmd"
-
-( [ "$delay" -gt 0 ] && sleep "$delay"; wifi ) </dev/null >/dev/null 2>&1 &
-
-if [ "$cmd" = "on" ]; then start_pulse green; else start_pulse red; fi
+start_watch "$cmd" "$delay" 1
 echo "$cmd"

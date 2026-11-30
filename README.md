@@ -5,9 +5,18 @@ Switch all Wi-Fi radios of an OpenWrt router or access point on and off:
 - from a **web page** with one iOS-style switch, which also shows the current state,
 - or with a **short press of the router's reset button**.
 
-The router's LED confirms every switch: **red, pulsing** = Wi-Fi off, **green, pulsing** = Wi-Fi on.
-The pulse lasts about 5 seconds, then the LED goes back to what it was doing. The web page
-shows the same LED, pulsing all the time.
+The router's LED shows what the radios are **really** doing, not just what was asked:
+
+| Router LED | Meaning |
+|---|---|
+| red blinking (dimmed), stays on | Wi-Fi is off |
+| yellow blinking | radios are starting or stopping |
+| green blinking for 5 seconds, then off | all radios are really on |
+| yellow and red alternating | radios did not start or stop in time |
+
+The web page shows the same LED, blinking all the time.
+
+![The web page: Wi-Fi on, starting, off, and did not start](docs/page-states.png)
 
 It was written for a Linksys Velop WHW03 V2 running OpenWrt 25.12, used as an access point in an
 off-grid house that should be free of radio signals at night. It should work on most OpenWrt devices
@@ -19,28 +28,38 @@ No extra packages, no app, no cloud.
 
 ```
 web page  ──HTTP──> /www/cgi-bin/wifi ──┐
-                                        ├──> /usr/sbin/wifi-switch ──> uci (save) + wifi (apply) + LED pulse
-reset button ─────> /etc/rc.button/reset┘
+                                        ├──> /usr/sbin/wifi-switch ──> uci (save) + wifi (apply)
+reset button ─────> /etc/rc.button/reset┘                │
+                                                         └──> waits until the radios are really on/off,
+boot ─────────────> /etc/init.d/wifi-led ──> wifi-switch led     sets the LED
 ```
 
 | File in this repo | Goes to on the router | What it does |
 |---|---|---|
-| `usr/sbin/wifi-switch` | `/usr/sbin/wifi-switch` | Does the actual work: switches the radios, saves the setting, pulses the LED |
+| `usr/sbin/wifi-switch` | `/usr/sbin/wifi-switch` | Does the actual work: switches the radios, saves the setting, follows the real state, sets the LED |
 | `www/cgi-bin/wifi` | `/www/cgi-bin/wifi` | Web interface for `wifi-switch`, run by `uhttpd` |
 | `www/wifi.html` | `/www/wifi.html` | The web page |
+| `www/apple-touch-icon.png` | `/www/apple-touch-icon.png` | Icon for the iPhone/iPad home screen |
+| `etc/init.d/wifi-led` | `/etc/init.d/wifi-led` | Sets the LED at boot (red blinking when Wi-Fi was left off) |
 | `etc/rc.button/reset` | `/etc/rc.button/reset` | Optional: short press of the reset button = toggle Wi-Fi |
 
-All three scripts must be executable on the router (`chmod 755`).
+The scripts must be executable on the router (`chmod 755`).
 
 `wifi-switch` can also be used by hand on the router:
 
 ```sh
-wifi-switch state      # prints on or off
+wifi-switch state      # saved setting: on or off
+wifi-switch status     # real state: on, off, starting, stopping or error
 wifi-switch on
 wifi-switch off
 wifi-switch toggle
 wifi-switch off 2      # switch off after 2 seconds (used by the web page)
+wifi-switch led        # set the LED to match the setting (used at boot)
 ```
+
+**How "really on" is checked:** a radio counts as on when OpenWrt reports it as up
+(`ubus call network.wireless status`) **and** all its Wi-Fi interfaces are running
+(`/sys/class/net/<interface>/operstate`). Switching off is finished when no radio is up any more.
 
 ## Adapt it to your own setup
 
@@ -82,7 +101,19 @@ wifi-switch off 2      # switch off after 2 seconds (used by the web page)
    ```
 
    If they are not found, Wi-Fi still switches, only without LED feedback.
-   `PULSE_SECONDS=5` sets how long the LED pulses.
+
+   More settings at the top of `usr/sbin/wifi-switch`:
+
+   ```sh
+   OFF_BRIGHTNESS=40   # brightness of the red blink while Wi-Fi is off (0-255)
+   ON_SECONDS=5        # green blink when the radios are really on
+   TIMEOUT_ON=180      # seconds to wait for the radios to start
+   TIMEOUT_OFF=30      # seconds to wait for the radios to stop
+   WATCH_MAX=900       # after a timeout, keep checking up to this many seconds in total
+   ```
+
+   After a timeout the LED alternates yellow and red, but the script keeps checking. If the radios do get
+   there later (see "radar check" below), the LED still goes to green or red.
 
 4. **Router name.** The web page shows the router's hostname at the top. Set it in LuCI under
    System → System → **Hostname**, or with
@@ -98,8 +129,16 @@ From the folder of this repo, with your computer on the same network as the rout
 scp -O usr/sbin/wifi-switch  root@192.168.1.1:/usr/sbin/wifi-switch
 scp -O www/cgi-bin/wifi      root@192.168.1.1:/www/cgi-bin/wifi
 scp -O www/wifi.html         root@192.168.1.1:/www/wifi.html
-ssh root@192.168.1.1 'chmod 755 /usr/sbin/wifi-switch /www/cgi-bin/wifi'
+scp -O www/apple-touch-icon.png root@192.168.1.1:/www/apple-touch-icon.png
+scp -O etc/init.d/wifi-led   root@192.168.1.1:/etc/init.d/wifi-led
+ssh root@192.168.1.1 'chmod 755 /usr/sbin/wifi-switch /www/cgi-bin/wifi /etc/init.d/wifi-led'
+ssh root@192.168.1.1 'chmod 644 /www/wifi.html /www/apple-touch-icon.png'
+ssh root@192.168.1.1 '/etc/init.d/wifi-led enable'
 ```
+
+The `chmod` lines matter: `scp` copies the file permissions from your computer, and the OpenWrt
+web server refuses (`403 Forbidden`) to serve files that are not readable for everyone. This happens
+easily when the repo is on an external drive.
 
 - `-O` makes macOS/Linux `scp` use the old protocol. OpenWrt has no SFTP server by default,
   so without it `scp` fails.
@@ -108,19 +147,25 @@ ssh root@192.168.1.1 'chmod 755 /usr/sbin/wifi-switch /www/cgi-bin/wifi'
 Test it on the router before using the page:
 
 ```sh
-ssh root@192.168.1.1 'wifi-switch state'
+ssh root@192.168.1.1 'wifi-switch status'
 ```
 
 **Keep the files through firmware upgrades** (when you flash with "Keep settings"):
 
 ```sh
-ssh root@192.168.1.1 'printf "/usr/sbin/wifi-switch\n/www/wifi.html\n/www/cgi-bin/wifi\n" >> /etc/sysupgrade.conf'
+ssh root@192.168.1.1 'printf "/usr/sbin/wifi-switch\n/etc/init.d/wifi-led\n/www/wifi.html\n/www/apple-touch-icon.png\n/www/cgi-bin/wifi\n" >> /etc/sysupgrade.conf'
 ```
 
 ## Use the web page
 
 Open `http://192.168.1.1/wifi.html` (your router's address).
-On an iPhone: Share → **Add to Home Screen**, so it opens like an app.
+On an iPhone: open it in **Safari**, then Share → **Add to Home Screen** (with *Open as Web App* on),
+so it opens full-screen like an app with its own icon:
+
+<img src="docs/home-screen-icon.png" alt="Home-screen icon: green Wi-Fi symbol with a switch" width="130">
+
+If you added it before the icon was installed, remove it from the home screen and add it again:
+iOS keeps the old icon.
 
 The page shows, from top to bottom:
 
@@ -128,15 +173,21 @@ The page shows, from top to bottom:
 - the **connection** to the router: *Connecting…*, *Connected* or *Not connected*,
 - a hint, such as *You can toggle the switch*,
 - a Wi-Fi icon,
-- the **router LED** (red = off, green = on, pulsing) and the state,
+- the **router LED** in the same colours as on the router (red = off, yellow = starting or stopping,
+  green = on, yellow/red = did not start or stop) and the state,
 - one iOS-style switch: tap it to switch the Wi-Fi on or off.
 
-The page checks the router every 10 seconds, so it notices when the connection is lost (for example
-after switching off the Wi-Fi your phone uses) and when it comes back.
+The page checks the router every 10 seconds, and every 2 seconds while the radios are starting or
+stopping. Every check has a time limit of 3 seconds, so the page shows *Not connected* quickly when
+the connection is lost (for example after switching off the Wi-Fi your phone uses: the phone then
+switches to mobile data, where the router cannot be reached). It checks again as soon as the app comes
+back on screen.
 It follows the light or dark mode of your device.
 
-The page is a single file: the icons (Wi-Fi on, Wi-Fi off and the home-screen icon) are embedded in
-the HTML as base64, and the pulsing LED is drawn with CSS, so no other files are needed on the router.
+The Wi-Fi icons on the page are embedded in the HTML as base64 and the blinking LED is drawn with CSS.
+The LED always blinks, also when *Reduce Motion* is on, because it shows a state.
+Only the home-screen icon is a separate file (`apple-touch-icon.png`), because iOS does not reliably
+use an icon that is embedded in the page.
 
 Test from a terminal:
 
@@ -146,7 +197,8 @@ curl -X POST 'http://192.168.1.1/cgi-bin/wifi?cmd=off'    # off
 curl -X POST 'http://192.168.1.1/cgi-bin/wifi?cmd=on'     # on
 ```
 
-`GET /cgi-bin/wifi` returns for example `{"wifi":"on","name":"OpenWrt"}`.
+`GET /cgi-bin/wifi` returns for example `{"wifi":"on","status":"starting","name":"OpenWrt"}`:
+`wifi` is the saved setting (the position of the switch), `status` is what the radios are really doing.
 
 ## Hardware button (optional)
 
@@ -154,7 +206,7 @@ curl -X POST 'http://192.168.1.1/cgi-bin/wifi?cmd=on'     # on
 
 | Press | What happens |
 |---|---|
-| short (less than 3 seconds) | Wi-Fi toggles on or off; the LED pulses green (on) or red (off) |
+| short (less than 3 seconds) | Wi-Fi toggles on or off; the LED shows the progress (see the LED table) |
 | 3 to 5 seconds | nothing (as in standard OpenWrt) |
 | 5 seconds or longer | **factory reset**, exactly as in standard OpenWrt |
 
@@ -181,8 +233,8 @@ ssh root@192.168.1.1 'printf "/etc/rc.button/reset\n/etc/rc.button/reset.orig\n"
 
 Do step 2 **before** step 3. If your device has no button called `reset`, do not install this script.
 
-**Test:** press the button briefly. The LED pulses and the Wi-Fi changes. `logread | grep wifi-switch`
-shows every switch.
+**Test:** press the button briefly. The LED blinks yellow, then red (off) or green (on).
+`logread | grep wifi-switch` shows every switch and when the radios were really on or off.
 
 ## Good to know
 
@@ -193,16 +245,13 @@ shows every switch.
 - **Switching on needs another way in.** When the Wi-Fi is off, a phone that only uses this Wi-Fi
   cannot reach the page. Use the reset button, or a device that is connected by cable (or through another
   access point that is still on).
-- **Switching on takes about 30 seconds** before the network is visible again.
-- **LED feedback** needs the LEDs to be controllable from `/sys/class/leds/` (most OpenWrt devices).
-  `wifi-switch` picks the best way your device offers to make the LED pulse:
-  1. the kernel's `pattern` LED trigger (smoothest; check with `cat /sys/class/leds/<LED>/trigger`),
-  2. a loop with short pauses (needs `sleep 0.05` or `usleep`, which not every OpenWrt build has),
-  3. the kernel's `timer` LED trigger: the LED **blinks** instead of fading,
-  4. otherwise the LED lights up steadily in the colour for 5 seconds.
-
-  The `pattern` trigger is in the package `kmod-ledtrig-pattern`
-  (`apk add kmod-ledtrig-pattern` on OpenWrt 25.12, needs internet).
+- **Switching on takes a while.** Usually 10 to 30 seconds. A 5 GHz radio on a channel that needs a
+  **radar check** (DFS, channels 52 and up) must first listen for about 1 minute, on some channels up to
+  10 minutes, before it may transmit. The LED stays yellow during that time. Fixed channels 36 to 48 avoid
+  the wait.
+- **LED feedback** needs the LEDs to be controllable from `/sys/class/leds/` and the kernel's `timer`
+  LED trigger (standard on OpenWrt). The blinking is done by the kernel, so it costs nothing and keeps
+  going without a running program. Only the red and green LEDs are touched.
 - **Other radios.** The Velop WHW03 V2 also contains Bluetooth and Zigbee chips. Under OpenWrt no
   software drives them; check on your own device with
   `ls /sys/class/bluetooth` and `dmesg | grep -i hci0` (both empty means no Bluetooth device is active).
@@ -239,7 +288,8 @@ the family, so these risks are acceptable. If your situation is different, consi
 
 ## Hosting the page elsewhere
 
-You can put `wifi.html` on another web server (for example a NAS). Then:
+You can put `wifi.html` (and `apple-touch-icon.png`, in the same folder) on another web server
+(for example a NAS). Then:
 
 - Set `ROUTER` to the router's address (see above).
 - Serve the page over **http**, not https. A browser blocks an https page from calling an http address
@@ -249,7 +299,8 @@ You can put `wifi.html` on another web server (for example a NAS). Then:
 ## Remove
 
 ```sh
-ssh root@192.168.1.1 'rm /usr/sbin/wifi-switch /www/wifi.html /www/cgi-bin/wifi'
+ssh root@192.168.1.1 '/etc/init.d/wifi-led disable'
+ssh root@192.168.1.1 'rm /usr/sbin/wifi-switch /etc/init.d/wifi-led /www/wifi.html /www/apple-touch-icon.png /www/cgi-bin/wifi'
 # only if you installed the button script: put OpenWrt's own script back
 ssh root@192.168.1.1 'mv /etc/rc.button/reset.orig /etc/rc.button/reset'
 ```

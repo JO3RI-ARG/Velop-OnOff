@@ -1,7 +1,11 @@
 #!/bin/sh
 # /www/cgi-bin/wifi - web interface for /usr/sbin/wifi-switch
-#   GET              -> current state and router name
+#   GET              -> setting, real state and router name
 #   POST ?cmd=on|off -> switch (stays switched after a reboot)
+#
+# Answer: {"wifi":"on|off","status":"on|off|starting|stopping|error","name":"..."}
+#   wifi   = the saved setting (position of the switch)
+#   status = what the radios are really doing
 
 SWITCH=/usr/sbin/wifi-switch
 
@@ -13,7 +17,8 @@ if [ "$REQUEST_METHOD" = "POST" ]; then
 	esac
 fi
 
-state=$($SWITCH state)
+wifi=$($SWITCH state)
+status=$($SWITCH status)
 
 # router name (System -> Hostname), only safe characters for JSON
 name="$(uci -q get system.@system[0].hostname || cat /proc/sys/kernel/hostname)"
@@ -22,4 +27,4 @@ name="$(printf '%s' "$name" | tr -cd 'A-Za-z0-9._ -')"
 printf 'Content-Type: application/json\r\n'
 printf 'Access-Control-Allow-Origin: *\r\n'
 printf 'Cache-Control: no-store\r\n\r\n'
-printf '{"wifi":"%s","name":"%s"}\n' "$state" "$name"
+printf '{"wifi":"%s","status":"%s","name":"%s"}\n' "$wifi" "$status" "$name"

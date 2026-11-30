@@ -1,0 +1,10 @@
+#!/bin/sh /etc/rc.common
+# /etc/init.d/wifi-led - set the router LED to match the Wi-Fi setting at boot
+# (red blinking when Wi-Fi is off; yellow, then green, while the radios start)
+# enable once with: /etc/init.d/wifi-led enable
+
+START=99
+
+start() {
+	/usr/sbin/wifi-switch led
+}
