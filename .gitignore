@@ -1,2 +1,6 @@
 ._*
 .DS_Store
+
+# Arduino: your own MAC and IP addresses
+WOFB_AR/network.h
+/WOFB_AR/claude_backups
