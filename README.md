@@ -5,8 +5,8 @@ Switch all Wi-Fi radios of an OpenWrt router or access point on and off:
 - from a **web page** with one iOS-style switch, which also shows the current state,
 - or with a **short press of the router's reset button**.
 
-The router's LED confirms every switch: **red, softly pulsing** = Wi-Fi off, **purple, softly pulsing** =
-Wi-Fi on. The pulse lasts about 5 seconds, then the LED goes back to what it was doing. The web page
+The router's LED confirms every switch: **red, pulsing** = Wi-Fi off, **green, pulsing** = Wi-Fi on.
+The pulse lasts about 5 seconds, then the LED goes back to what it was doing. The web page
 shows the same LED, pulsing all the time.
 
 It was written for a Linksys Velop WHW03 V2 running OpenWrt 25.12, used as an access point in an
@@ -72,17 +72,16 @@ wifi-switch off 2      # switch off after 2 seconds (used by the web page)
    ls /sys/class/leds/
    ```
 
-   `wifi-switch` uses the first LED with `red`, `green` or `blue` in its name. Purple is red and blue
-   together. If your LEDs have other names, fill them in at the top of `usr/sbin/wifi-switch`
-   (the full path of the LED's folder in `/sys/class/leds/`):
+   `wifi-switch` uses the first LED with `red` and with `green` in its name. Other LEDs (such as a
+   blue one) are left alone. If your LEDs have other names, fill them in at the top of
+   `usr/sbin/wifi-switch` (the full path of the LED's folder in `/sys/class/leds/`):
 
    ```sh
    LED_RED="/sys/class/leds/<your red LED>"
    LED_GREEN="/sys/class/leds/<your green LED>"
-   LED_BLUE="/sys/class/leds/<your blue LED>"
    ```
 
-   If no red LED is found, Wi-Fi still switches, only without LED feedback.
+   If they are not found, Wi-Fi still switches, only without LED feedback.
    `PULSE_SECONDS=5` sets how long the LED pulses.
 
 4. **Router name.** The web page shows the router's hostname at the top. Set it in LuCI under
@@ -129,7 +128,7 @@ The page shows, from top to bottom:
 - the **connection** to the router: *Connecting…*, *Connected* or *Not connected*,
 - a hint, such as *You can toggle the switch*,
 - a Wi-Fi icon,
-- the **router LED** (red = off, purple = on, softly pulsing) and the state,
+- the **router LED** (red = off, green = on, pulsing) and the state,
 - one iOS-style switch: tap it to switch the Wi-Fi on or off.
 
 The page checks the router every 10 seconds, so it notices when the connection is lost (for example
@@ -155,7 +154,7 @@ curl -X POST 'http://192.168.1.1/cgi-bin/wifi?cmd=on'     # on
 
 | Press | What happens |
 |---|---|
-| short (less than 3 seconds) | Wi-Fi toggles on or off; the LED pulses purple (on) or red (off) |
+| short (less than 3 seconds) | Wi-Fi toggles on or off; the LED pulses green (on) or red (off) |
 | 3 to 5 seconds | nothing (as in standard OpenWrt) |
 | 5 seconds or longer | **factory reset**, exactly as in standard OpenWrt |
 

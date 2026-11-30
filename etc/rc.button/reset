@@ -1,7 +1,7 @@
 #!/bin/sh
 # /etc/rc.button/reset - wifi-button
 # Short press of the reset button: switch the Wi-Fi on or off (/usr/sbin/wifi-switch toggle).
-# The LED confirms it: red pulsing = Wi-Fi off, purple pulsing = Wi-Fi on.
+# The LED confirms it: red pulsing = Wi-Fi off, green pulsing = Wi-Fi on.
 # Everything else (holding the button for a factory reset, failsafe) is passed on
 # unchanged to OpenWrt's original script, saved as /etc/rc.button/reset.orig.
 

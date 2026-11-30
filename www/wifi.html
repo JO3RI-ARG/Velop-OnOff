@@ -41,12 +41,12 @@
   #conn.lost       { color: #ff3b30; }
   @keyframes blink { 50% { opacity: .2; } }
   #hint { color: var(--muted); font-size: 15px; min-height: 20px; margin: 0 0 24px; }
-  /* the router LED: red = Wi-Fi off, purple = Wi-Fi on, softly pulsing like the real one */
+  /* the router LED: red = Wi-Fi off, green = Wi-Fi on, pulsing like the real one */
   .led { display: inline-block; width: 16px; height: 16px; border-radius: 50%;
          margin-right: 12px; vertical-align: 2px; background: currentColor;
          animation: breathe 1s ease-in-out infinite; }
   .led.off { color: #ff3b30; }
-  .led.on  { color: #af52de; }
+  .led.on  { color: #34c759; }
   .led.hidden { display: none; }
   @keyframes breathe {
     0%, 100% { opacity: .15; box-shadow: 0 0 0 0 currentColor; }

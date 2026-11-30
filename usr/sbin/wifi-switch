@@ -5,17 +5,17 @@
 #   wifi-switch state                   print "on" or "off"
 #
 # LED feedback (about 5 seconds, then the LED goes back to what it was doing):
-#   Wi-Fi off -> red, softly pulsing
-#   Wi-Fi on  -> purple (red + blue), softly pulsing
+#   Wi-Fi off -> red pulsing
+#   Wi-Fi on  -> green pulsing
+# Only the red and green LEDs are used; any other LED (e.g. blue) is left alone.
 
 RADIOS="radio0 radio1 radio2"   # check with: uci show wireless | grep '=wifi-device'
 PULSE_SECONDS=5
 
 # LEDs, see: ls /sys/class/leds
-# Leave empty to use the first LED with "red", "green" or "blue" in its name.
+# Leave empty to use the first LED with "red" or "green" in its name.
 LED_RED=""
 LED_GREEN=""
-LED_BLUE=""
 
 LED_DIR=/sys/class/leds
 PIDFILE=/var/run/wifi-switch-led.pid
@@ -33,8 +33,7 @@ find_led() {
 
 [ -n "$LED_RED" ]   || LED_RED=$(find_led red)
 [ -n "$LED_GREEN" ] || LED_GREEN=$(find_led green)
-[ -n "$LED_BLUE" ]  || LED_BLUE=$(find_led blue)
-ALL_LEDS="$LED_RED $LED_GREEN $LED_BLUE"
+ALL_LEDS="$LED_RED $LED_GREEN"
 
 # set LEDs ($2...) to a brightness in percent ($1)
 led_set() {
@@ -115,11 +114,11 @@ short_sleep() {
 }
 
 start_pulse() {
-	[ -n "$LED_RED" ] || return     # no usable LED found: no feedback
+	[ -n "$LED_RED" ] && [ -n "$LED_GREEN" ] || return   # LEDs not found: no feedback
 	if [ -s "$PIDFILE" ]; then kill "$(cat "$PIDFILE")" 2>/dev/null; fi
 	case "$1" in
-		red)    set -- "$LED_RED" ;;
-		purple) set -- "$LED_RED" "$LED_BLUE" ;;
+		red)   set -- "$LED_RED" ;;
+		green) set -- "$LED_GREEN" ;;
 	esac
 	( pulse "$@"; rm -f "$PIDFILE" ) </dev/null >/dev/null 2>&1 &
 	echo $! > "$PIDFILE"
@@ -143,5 +142,5 @@ logger -t wifi-switch "Wi-Fi $cmd"
 
 ( [ "$delay" -gt 0 ] && sleep "$delay"; wifi ) </dev/null >/dev/null 2>&1 &
 
-if [ "$cmd" = "on" ]; then start_pulse purple; else start_pulse red; fi
+if [ "$cmd" = "on" ]; then start_pulse green; else start_pulse red; fi
 echo "$cmd"
