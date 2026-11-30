@@ -1,36 +1,25 @@
 #!/bin/sh
-# /www/cgi-bin/wifi - Wi-Fi on/off for an OpenWrt router or access point
-#   GET              -> current state
+# /www/cgi-bin/wifi - web interface for /usr/sbin/wifi-switch
+#   GET              -> current state and router name
 #   POST ?cmd=on|off -> switch (stays switched after a reboot)
 
-RADIOS="radio0 radio1 radio2"
-
-set_radios() {
-	for r in $RADIOS; do uci set wireless.$r.disabled="$1"; done
-	uci commit wireless
-}
+SWITCH=/usr/sbin/wifi-switch
 
 if [ "$REQUEST_METHOD" = "POST" ]; then
 	case "$QUERY_STRING" in
-		cmd=on)
-			set_radios 0
-			( wifi ) </dev/null >/dev/null 2>&1 &
-			;;
-		cmd=off)
-			set_radios 1
-			# short delay so the answer still reaches a phone on this Wi-Fi
-			( sleep 2; wifi ) </dev/null >/dev/null 2>&1 &
-			;;
+		cmd=on)  $SWITCH on >/dev/null ;;
+		# short delay so the answer still reaches a phone on this Wi-Fi
+		cmd=off) $SWITCH off 2 >/dev/null ;;
 	esac
 fi
 
-if [ "$(uci -q get wireless.radio0.disabled)" = "1" ]; then
-	state=off
-else
-	state=on
-fi
+state=$($SWITCH state)
+
+# router name (System -> Hostname), only safe characters for JSON
+name="$(uci -q get system.@system[0].hostname || cat /proc/sys/kernel/hostname)"
+name="$(printf '%s' "$name" | tr -cd 'A-Za-z0-9._ -')"
 
 printf 'Content-Type: application/json\r\n'
 printf 'Access-Control-Allow-Origin: *\r\n'
 printf 'Cache-Control: no-store\r\n\r\n'
-printf '{"wifi":"%s"}\n' "$state"
+printf '{"wifi":"%s","name":"%s"}\n' "$state" "$name"

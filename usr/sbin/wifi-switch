@@ -1,0 +1,147 @@
+#!/bin/sh
+# /usr/sbin/wifi-switch - switch all Wi-Fi radios on or off, with LED feedback
+#
+#   wifi-switch on|off|toggle [delay]   switch; delay = seconds before the radios really change
+#   wifi-switch state                   print "on" or "off"
+#
+# LED feedback (about 5 seconds, then the LED goes back to what it was doing):
+#   Wi-Fi off -> red, softly pulsing
+#   Wi-Fi on  -> purple (red + blue), softly pulsing
+
+RADIOS="radio0 radio1 radio2"   # check with: uci show wireless | grep '=wifi-device'
+PULSE_SECONDS=5
+
+# LEDs, see: ls /sys/class/leds
+# Leave empty to use the first LED with "red", "green" or "blue" in its name.
+LED_RED=""
+LED_GREEN=""
+LED_BLUE=""
+
+LED_DIR=/sys/class/leds
+PIDFILE=/var/run/wifi-switch-led.pid
+SAVED=/var/run/wifi-switch-led.saved
+
+state() {
+	if [ "$(uci -q get wireless.${RADIOS%% *}.disabled)" = "1" ]; then echo off; else echo on; fi
+}
+
+find_led() {
+	for l in "$LED_DIR"/*"$1"*; do
+		[ -e "$l/brightness" ] && { echo "$l"; return; }
+	done
+}
+
+[ -n "$LED_RED" ]   || LED_RED=$(find_led red)
+[ -n "$LED_GREEN" ] || LED_GREEN=$(find_led green)
+[ -n "$LED_BLUE" ]  || LED_BLUE=$(find_led blue)
+ALL_LEDS="$LED_RED $LED_GREEN $LED_BLUE"
+
+# set LEDs ($2...) to a brightness in percent ($1)
+led_set() {
+	pct=$1; shift
+	for l in "$@"; do
+		[ -n "$l" ] || continue
+		max=$(cat "$l/max_brightness" 2>/dev/null || echo 255)
+		echo $(( max * pct / 100 )) > "$l/brightness"
+	done
+}
+
+# remember trigger + brightness of every LED (only if not already remembered)
+led_save() {
+	[ -s "$SAVED" ] && return
+	for l in $ALL_LEDS; do
+		trig=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' "$l/trigger" 2>/dev/null)
+		echo "$l|${trig:-none}|$(cat "$l/brightness")"
+	done > "$SAVED"
+}
+
+led_restore() {
+	[ -s "$SAVED" ] || return
+	while IFS='|' read -r l trig bright; do
+		echo none > "$l/trigger"
+		echo "$bright" > "$l/brightness"
+		[ "$trig" = "none" ] || echo "$trig" > "$l/trigger"
+	done < "$SAVED"
+	rm -f "$SAVED"
+}
+
+# does LED $2 offer trigger $1?
+has_trigger() {
+	grep -qw "$1" "$2/trigger" 2>/dev/null
+}
+
+# soft pulse of the given LEDs for PULSE_SECONDS
+# Uses the best method this device offers:
+#   1. kernel "pattern" trigger (smooth fade done by the kernel)
+#   2. a shell loop with short sleeps (sleep 0.05 or usleep)
+#   3. kernel "timer" trigger (blinks instead of fading)
+#   4. steady colour
+pulse() {
+	led_save
+	for l in $ALL_LEDS; do echo none > "$l/trigger"; echo 0 > "$l/brightness"; done
+
+	if has_trigger pattern "$1"; then
+		for l in "$@"; do
+			max=$(cat "$l/max_brightness" 2>/dev/null || echo 255)
+			echo pattern > "$l/trigger"
+			echo "0 500 $max 500" > "$l/pattern"     # fade up 0.5 s, down 0.5 s
+		done
+		sleep "$PULSE_SECONDS"
+	elif step=$(short_sleep); [ -n "$step" ]; then
+		# one breath is about 1 second
+		levels="0 2 6 12 20 32 46 62 80 100 80 62 46 32 20 12 6 2"
+		n=0
+		while [ $n -lt "$PULSE_SECONDS" ]; do
+			for p in $levels; do led_set "$p" "$@"; $step; done
+			n=$((n + 1))
+		done
+	elif has_trigger timer "$1"; then
+		for l in "$@"; do
+			echo timer > "$l/trigger"
+			echo 500 > "$l/delay_on"; echo 500 > "$l/delay_off"
+		done
+		sleep "$PULSE_SECONDS"
+	else
+		led_set 100 "$@"; sleep "$PULSE_SECONDS"
+	fi
+	led_restore
+}
+
+# command for a 0.05 s pause, or nothing if this device cannot do that
+short_sleep() {
+	if sleep 0.01 2>/dev/null; then echo "sleep 0.05"
+	elif command -v usleep >/dev/null 2>&1; then echo "usleep 50000"
+	fi
+}
+
+start_pulse() {
+	[ -n "$LED_RED" ] || return     # no usable LED found: no feedback
+	if [ -s "$PIDFILE" ]; then kill "$(cat "$PIDFILE")" 2>/dev/null; fi
+	case "$1" in
+		red)    set -- "$LED_RED" ;;
+		purple) set -- "$LED_RED" "$LED_BLUE" ;;
+	esac
+	( pulse "$@"; rm -f "$PIDFILE" ) </dev/null >/dev/null 2>&1 &
+	echo $! > "$PIDFILE"
+}
+
+cmd=$1
+delay=${2:-0}
+case "$delay" in ''|*[!0-9]*) delay=0 ;; esac
+
+case "$cmd" in
+	state)  state; exit 0 ;;
+	toggle) if [ "$(state)" = "on" ]; then cmd=off; else cmd=on; fi ;;
+	on|off) ;;
+	*)      echo "usage: wifi-switch on|off|toggle [delay] | state" >&2; exit 1 ;;
+esac
+
+if [ "$cmd" = "on" ]; then disabled=0; else disabled=1; fi
+for r in $RADIOS; do uci set wireless.$r.disabled=$disabled; done
+uci commit wireless
+logger -t wifi-switch "Wi-Fi $cmd"
+
+( [ "$delay" -gt 0 ] && sleep "$delay"; wifi ) </dev/null >/dev/null 2>&1 &
+
+if [ "$cmd" = "on" ]; then start_pulse purple; else start_pulse red; fi
+echo "$cmd"

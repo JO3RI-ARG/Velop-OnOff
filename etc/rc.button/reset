@@ -1,0 +1,22 @@
+#!/bin/sh
+# /etc/rc.button/reset - wifi-button
+# Short press of the reset button: switch the Wi-Fi on or off (/usr/sbin/wifi-switch toggle).
+# The LED confirms it: red pulsing = Wi-Fi off, purple pulsing = Wi-Fi on.
+# Everything else (holding the button for a factory reset, failsafe) is passed on
+# unchanged to OpenWrt's original script, saved as /etc/rc.button/reset.orig.
+
+SHORT=3                         # a press shorter than this many seconds is "short"
+
+ORIG=/etc/rc.button/reset.orig
+
+if [ "$ACTION" = "released" ] && [ "${SEEN:-0}" -lt "$SHORT" ]; then
+	/usr/sbin/wifi-switch toggle >/dev/null
+	exit 0
+fi
+
+# hand everything else to the original OpenWrt script
+# (never to a copy of this script, that would loop)
+if [ -x "$ORIG" ] && ! grep -q "wifi-button" "$ORIG"; then
+	exec "$ORIG" "$@"
+fi
+exit 0

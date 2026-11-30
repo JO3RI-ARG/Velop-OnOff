@@ -29,10 +29,34 @@
     width: 100%; max-width: 340px; text-align: center;
     box-shadow: 0 1px 3px rgba(0,0,0,.08);
   }
+  #name { font-size: 22px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase;
+          margin: 0 0 6px; word-break: break-word; }
+  #conn { font-size: 13px; font-weight: 600; letter-spacing: .8px; text-transform: uppercase;
+          margin: 0 0 4px; color: var(--muted); }
+  #conn::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+                  margin-right: 7px; vertical-align: 1px; background: currentColor; }
+  #conn.connected  { color: var(--on); }
+  #conn.connecting { color: #ff9500; }
+  #conn.connecting::before { animation: blink 1s ease-in-out infinite; }
+  #conn.lost       { color: #ff3b30; }
+  @keyframes blink { 50% { opacity: .2; } }
+  #hint { color: var(--muted); font-size: 15px; min-height: 20px; margin: 0 0 24px; }
+  /* the router LED: red = Wi-Fi off, purple = Wi-Fi on, softly pulsing like the real one */
+  .led { display: inline-block; width: 16px; height: 16px; border-radius: 50%;
+         margin-right: 12px; vertical-align: 2px; background: currentColor;
+         animation: breathe 1s ease-in-out infinite; }
+  .led.off { color: #ff3b30; }
+  .led.on  { color: #af52de; }
+  .led.hidden { display: none; }
+  @keyframes breathe {
+    0%, 100% { opacity: .15; box-shadow: 0 0 0 0 currentColor; }
+    50%      { opacity: 1;   box-shadow: 0 0 14px 4px currentColor; }
+  }
+  @media (prefers-reduced-motion: reduce) { .led { animation: none; } }
   .icon { width: 96px; height: 96px; display: block; margin: 0 auto 12px; transition: opacity .25s; }
   .icon.hidden { display: none; }
-  h1 { font-size: 28px; font-weight: 700; margin: 0 0 4px; letter-spacing: -.3px; }
-  #msg { color: var(--muted); font-size: 15px; min-height: 20px; margin: 0 0 28px; }
+  .card.unknown .icon { opacity: .25; }
+  h1 { font-size: 26px; font-weight: 700; margin: 0 0 24px; letter-spacing: -.3px; }
 
   /* iOS-style switch */
   .switch {
@@ -54,11 +78,13 @@
 </style>
 </head>
 <body>
-  <main class="card">
+  <main class="card unknown">
+    <div id="name">Wi-Fi</div>
+    <div id="conn" class="connecting">Connecting…</div>
+    <p id="hint">&nbsp;</p>
     <img id="img-on"  class="icon hidden" alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzRjNzU5IiBzdHJva2Utd2lkdGg9IjUuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMTIgMzEgUTMyIDEzIDUyIDMxIiAvPjxwYXRoIGQ9Ik0xOSAzOC41IFEzMiAyNyA0NSAzOC41IiAvPjxwYXRoIGQ9Ik0yNiA0NiBRMzIgNDEgMzggNDYiIC8+PC9nPjxjaXJjbGUgY3g9IjMyIiBjeT0iNTMiIHI9IjQiIGZpbGw9IiMzNGM3NTkiLz48L3N2Zz4K">
     <img id="img-off" class="icon"        alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOGU4ZTkzIiBzdHJva2Utd2lkdGg9IjUuNSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBkPSJNMTIgMzEgUTMyIDEzIDUyIDMxIiAvPjxwYXRoIGQ9Ik0xOSAzOC41IFEzMiAyNyA0NSAzOC41IiAvPjxwYXRoIGQ9Ik0yNiA0NiBRMzIgNDEgMzggNDYiIC8+PC9nPjxjaXJjbGUgY3g9IjMyIiBjeT0iNTMiIHI9IjQiIGZpbGw9IiM4ZThlOTMiLz48cGF0aCBkPSJNMTMgMTEgTDUxIDU3IiBzdHJva2U9IiNmZjNiMzAiIHN0cm9rZS13aWR0aD0iNS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiLz48L3N2Zz4K">
-    <h1 id="state">Wi-Fi</h1>
-    <p id="msg">Checking…</p>
+    <h1><span id="led" class="led hidden" title="Router LED"></span><span id="state">&nbsp;</span></h1>
     <button id="switch" class="switch" role="switch" aria-checked="false"
             aria-label="Wi-Fi" disabled onclick="toggle()"></button>
   </main>
@@ -71,57 +97,84 @@ const BASE = location.hostname === ROUTER ? '' : 'http://' + ROUTER;
 const URL_CGI = BASE + '/cgi-bin/wifi';
 
 const $ = id => document.getElementById(id);
-let current = null;
+const POLL_MS = 10000;          // check the router every 10 seconds
+let current = null;             // 'on', 'off' or null (not connected)
+let busy = false;
 
-function show(state, note) {
+function setConn(kind) {        // connecting | connected | lost
+  $('conn').className = kind;
+  $('conn').textContent = { connecting: 'Connecting…', connected: 'Connected', lost: 'Not connected' }[kind];
+}
+
+function setName(name) {
+  if (!name) return;
+  $('name').textContent = name;
+  document.title = name;
+}
+
+function show(state, hint) {
   current = state;
   const on = state === 'on';
+  document.querySelector('.card').classList.remove('unknown');
+  setConn('connected');
   $('switch').setAttribute('aria-checked', on);
   $('switch').disabled = false;
   $('switch').classList.remove('busy');
   $('img-on').classList.toggle('hidden', !on);
   $('img-off').classList.toggle('hidden', on);
   $('state').textContent = on ? 'Wi-Fi is on' : 'Wi-Fi is off';
-  $('msg').textContent = note || '';
+  $('led').className = 'led ' + state;
+  $('hint').textContent = hint || 'You can toggle the switch';
 }
 
-function unreachable() {
+function lost() {
   current = null;
+  document.querySelector('.card').classList.add('unknown');
+  $('led').className = 'led hidden';
+  setConn('lost');
   $('switch').disabled = true;
   $('switch').classList.remove('busy');
-  $('state').textContent = 'Router not reachable';
-  $('msg').textContent = 'Are you on the home network?';
+  $('hint').textContent = 'Are you on the home network?';
 }
 
 async function load() {
+  if (busy) return;
+  if (current === null) setConn('connecting');
   try {
     const r = await fetch(URL_CGI, { cache: 'no-store' });
-    show((await r.json()).wifi);
+    const d = await r.json();
+    setName(d.name);
+    if (!busy) show(d.wifi);
   } catch (e) {
-    unreachable();
+    if (!busy) lost();
   }
 }
 
 async function toggle() {
-  if (!current) return;
+  if (!current || busy) return;
+  busy = true;
   const cmd = current === 'on' ? 'off' : 'on';
   // move the switch straight away, like iOS does
   $('switch').setAttribute('aria-checked', cmd === 'on');
   $('switch').disabled = true;
   $('switch').classList.add('busy');
-  $('msg').textContent = cmd === 'off'
+  $('hint').textContent = cmd === 'off'
     ? 'Switching off… this phone may lose the connection.'
     : 'Switching on… takes about 30 seconds.';
   try {
     const r = await fetch(URL_CGI + '?cmd=' + cmd, { method: 'POST', cache: 'no-store' });
-    show((await r.json()).wifi, cmd === 'on' ? 'Network visible again in about 30 seconds.' : '');
+    const d = await r.json();
+    setName(d.name);
+    show(d.wifi, cmd === 'on' ? 'Network visible again in about 30 seconds.' : '');
   } catch (e) {
     if (cmd === 'off') show('off', 'Switched off.');
-    else { show(current, 'No answer from the router.'); }
+    else show(current, 'No answer from the router.');
   }
+  busy = false;
 }
 
 load();
+setInterval(load, POLL_MS);
 </script>
 </body>
 </html>
