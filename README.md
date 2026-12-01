@@ -5,6 +5,10 @@ Switch all Wi-Fi radios of an OpenWrt router or access point on and off:
 - from a **web page** with one iOS-style switch, which also shows the current state,
 - or with a **short press of the router's reset button**.
 
+A second switch on the page chooses between **full power** (all radios, maximum transmit power) and
+**low power** (fewer radios, less transmit power), so you can go back to the original settings with
+one tap.
+
 The router's LED shows what the radios are **really** doing, not just what was asked:
 
 | Router LED | Meaning |
@@ -37,6 +41,7 @@ boot ─────────────> /etc/init.d/wifi-led ──> wifi-
 | File in this repo | Goes to on the router | What it does |
 |---|---|---|
 | `usr/sbin/wifi-switch` | `/usr/sbin/wifi-switch` | Does the actual work: switches the radios, saves the setting, follows the real state, sets the LED |
+| `etc/config/wifiswitch` | `/etc/config/wifiswitch` | Settings: Wi-Fi on/off, full or low power, which radios and how much power in low power |
 | `www/cgi-bin/wifi` | `/www/cgi-bin/wifi` | Web interface for `wifi-switch`, run by `uhttpd` |
 | `www/wifi.html` | `/www/wifi.html` | The web page |
 | `www/apple-touch-icon.png` | `/www/apple-touch-icon.png` | Icon for the iPhone/iPad home screen |
@@ -54,12 +59,17 @@ wifi-switch on
 wifi-switch off
 wifi-switch toggle
 wifi-switch off 2      # switch off after 2 seconds (used by the web page)
+wifi-switch mode       # low or full
+wifi-switch mode low   # low power
+wifi-switch mode full  # full power
 wifi-switch led        # set the LED to match the setting (used at boot)
 ```
 
 **How "really on" is checked:** a radio counts as on when OpenWrt reports it as up
 (`ubus call network.wireless status`) **and** all its Wi-Fi interfaces are running
-(`/sys/class/net/<interface>/operstate`). Switching off is finished when no radio is up any more.
+(`/sys/class/net/<interface>/operstate`). Switching on is finished when all radios of the current mode
+are up and the radios that are not used in this mode are down. Switching off is finished when no radio
+is up any more.
 
 ## Adapt it to your own setup
 
@@ -72,18 +82,63 @@ wifi-switch led        # set the LED to match the setting (used at boot)
    `192.168.1.1` is the OpenWrt default. Use the address your device actually has
    (for example `192.168.100.2` for an access point in a `192.168.100.x` network).
 
-2. **Radio names.** `wifi-switch` switches `radio0`, `radio1` and `radio2` (the Velop has three radios).
-   Check yours on the router:
+2. **Radios, full and low power.** All radio settings are in `etc/config/wifiswitch`
+   (on the router: `/etc/config/wifiswitch`):
 
-   ```sh
-   uci show wireless | grep '=wifi-device'
+   ```
+   list full_radios 'radio0'       # full power: these radios, at maximum power
+   list full_radios 'radio1'
+   list full_radios 'radio2'
+
+   list low_radios 'radio1'        # low power: only these radios ...
+   list low_radios 'radio2'
+   list low_txpower 'radio1=14'    # ... at this power in dBm
+   list low_txpower 'radio2=17'
+   option low_beacon_int ''        # optional, e.g. 300: fewer beacons in low power
    ```
 
-   A two-radio router usually has `radio0` and `radio1`. Edit this line in `usr/sbin/wifi-switch`:
+   The example is for the Velop. See which radios your device has and which is which:
 
    ```sh
-   RADIOS="radio0 radio1 radio2"
+   for r in $(uci show wireless | sed -n "s/^wireless\.\(radio[0-9]*\)=wifi-device/\1/p"); do
+     echo "$r: $(uci get wireless.$r.band) channel $(uci get wireless.$r.channel)"
+   done
+   iwinfo | grep -E "ESSID|Channel|Tx-Power"
    ```
+
+   A two-radio router usually has `radio0` and `radio1`: put both in `full_radios`, and choose for
+   `low_radios`.
+
+   **Which radios in low power?** The Velop has one 2.4 GHz and two 5 GHz radios; the second 5 GHz
+   radio was meant for the link between mesh nodes, which you do not need when your access points are
+   connected by cable. Fewer radios means less transmitting (every radio sends its own beacons, about
+   10 per second) and less power use. Keep at least one 2.4 GHz radio (longest range, needed by many
+   printers and older devices) and, if you want the speed, one 5 GHz radio. A 5 GHz radio on channel 52
+   or higher needs a radar check (DFS) before it may transmit, which can take 1 to 10 minutes, so that
+   is a good one to leave out.
+
+   **How much power?** Find it out by testing, in the room furthest from the router:
+
+   1. Look at the signal on a laptop. On a Mac: hold Option and click the Wi-Fi icon; it shows the
+      channel (1 = 2.4 GHz, 36 = 5 GHz), **RSSI** (signal) and **noise**. RSSI better than about
+      −70 dBm is good; around −75 dBm still works with a quiet background (noise around −90 or lower).
+   2. On the router, set a lower power for one radio and restart only that radio. Run it in the
+      background like this, so it finishes even when your own connection drops while the radio restarts:
+
+      ```sh
+      ( uci set wireless.radio1.txpower=14; uci commit wireless; wifi down radio1; sleep 2; wifi up radio1 ) >/dev/null 2>&1 &
+      ```
+
+      `iw dev <interface> set txpower` is faster, but does not work on every Wi-Fi chip (it does not on the Velop).
+   3. Check with `iwinfo | grep Tx-Power`, look at the RSSI again, and go down step by step
+      (for example 20 → 17 → 14 dBm). Each 3 dB is half the power.
+   4. Put the values you chose in `low_txpower`.
+
+   On the Velop, 14 dBm on 2.4 GHz and 17 dBm on 5 GHz (about 75 mW together instead of about 700 mW
+   with all three radios at full power) still covered the whole house.
+
+   When the Wi-Fi is off, switching between full and low power only saves the choice; it is used the
+   next time the Wi-Fi is switched on.
 
 3. **LEDs.** Look at the LEDs of your device:
 
@@ -127,12 +182,13 @@ From the folder of this repo, with your computer on the same network as the rout
 
 ```sh
 scp -O usr/sbin/wifi-switch  root@192.168.1.1:/usr/sbin/wifi-switch
+scp -O etc/config/wifiswitch root@192.168.1.1:/etc/config/wifiswitch
 scp -O www/cgi-bin/wifi      root@192.168.1.1:/www/cgi-bin/wifi
 scp -O www/wifi.html         root@192.168.1.1:/www/wifi.html
 scp -O www/apple-touch-icon.png root@192.168.1.1:/www/apple-touch-icon.png
 scp -O etc/init.d/wifi-led   root@192.168.1.1:/etc/init.d/wifi-led
 ssh root@192.168.1.1 'chmod 755 /usr/sbin/wifi-switch /www/cgi-bin/wifi /etc/init.d/wifi-led'
-ssh root@192.168.1.1 'chmod 644 /www/wifi.html /www/apple-touch-icon.png'
+ssh root@192.168.1.1 'chmod 644 /www/wifi.html /www/apple-touch-icon.png /etc/config/wifiswitch'
 ssh root@192.168.1.1 '/etc/init.d/wifi-led enable'
 ```
 
@@ -140,6 +196,8 @@ The `chmod` lines matter: `scp` copies the file permissions from your computer, 
 web server refuses (`403 Forbidden`) to serve files that are not readable for everyone. This happens
 easily when the repo is on an external drive.
 
+- Copying `etc/config/wifiswitch` again later overwrites your own radio and power choices; when you
+  update, copy only the other files.
 - `-O` makes macOS/Linux `scp` use the old protocol. OpenWrt has no SFTP server by default,
   so without it `scp` fails.
 - If `scp` says the host key changed (after a re-flash), run `ssh-keygen -R 192.168.1.1` first.
@@ -175,7 +233,9 @@ The page shows, from top to bottom:
 - a Wi-Fi icon,
 - the **router LED** in the same colours as on the router (red = off, yellow = starting or stopping,
   green = on, yellow/red = did not start or stop) and the state,
-- one iOS-style switch: tap it to switch the Wi-Fi on or off.
+- one iOS-style switch: tap it to switch the Wi-Fi on or off,
+- below it, **Low power**: on = fewer radios and less transmit power, off = all radios at full power.
+  Changing it restarts the Wi-Fi briefly (the LED blinks yellow, then green).
 
 The page checks the router every 10 seconds, and every 2 seconds while the radios are starting or
 stopping. Every check has a time limit of 3 seconds, so the page shows *Not connected* quickly when
@@ -197,8 +257,14 @@ curl -X POST 'http://192.168.1.1/cgi-bin/wifi?cmd=off'    # off
 curl -X POST 'http://192.168.1.1/cgi-bin/wifi?cmd=on'     # on
 ```
 
-`GET /cgi-bin/wifi` returns for example `{"wifi":"on","status":"starting","name":"OpenWrt"}`:
-`wifi` is the saved setting (the position of the switch), `status` is what the radios are really doing.
+```sh
+curl -X POST 'http://192.168.1.1/cgi-bin/wifi?cmd=low'    # low power
+curl -X POST 'http://192.168.1.1/cgi-bin/wifi?cmd=full'   # full power
+```
+
+`GET /cgi-bin/wifi` returns for example `{"wifi":"on","status":"starting","mode":"low","name":"OpenWrt"}`:
+`wifi` is the saved setting (the position of the switch), `status` is what the radios are really doing,
+`mode` is low or full power.
 
 ## Hardware button (optional)
 
@@ -300,7 +366,7 @@ You can put `wifi.html` (and `apple-touch-icon.png`, in the same folder) on anot
 
 ```sh
 ssh root@192.168.1.1 '/etc/init.d/wifi-led disable'
-ssh root@192.168.1.1 'rm /usr/sbin/wifi-switch /etc/init.d/wifi-led /www/wifi.html /www/apple-touch-icon.png /www/cgi-bin/wifi'
+ssh root@192.168.1.1 'rm /usr/sbin/wifi-switch /etc/config/wifiswitch /etc/init.d/wifi-led /www/wifi.html /www/apple-touch-icon.png /www/cgi-bin/wifi'
 # only if you installed the button script: put OpenWrt's own script back
 ssh root@192.168.1.1 'mv /etc/rc.button/reset.orig /etc/rc.button/reset'
 ```

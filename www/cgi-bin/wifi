@@ -1,24 +1,29 @@
 #!/bin/sh
 # /www/cgi-bin/wifi - web interface for /usr/sbin/wifi-switch
-#   GET              -> setting, real state and router name
-#   POST ?cmd=on|off -> switch (stays switched after a reboot)
+#   GET                       -> setting, real state, mode and router name
+#   POST ?cmd=on|off          -> Wi-Fi on or off (stays switched after a reboot)
+#   POST ?cmd=low|full        -> low or full power
 #
-# Answer: {"wifi":"on|off","status":"on|off|starting|stopping|error","name":"..."}
-#   wifi   = the saved setting (position of the switch)
+# Answer: {"wifi":"on|off","status":"on|off|starting|stopping|error","mode":"low|full","name":"..."}
+#   wifi   = the saved setting (position of the Wi-Fi switch)
 #   status = what the radios are really doing
+#   mode   = low or full power (position of the second switch)
 
 SWITCH=/usr/sbin/wifi-switch
 
+# short delay so the answer still reaches a phone on this Wi-Fi before the radios restart
 if [ "$REQUEST_METHOD" = "POST" ]; then
 	case "$QUERY_STRING" in
-		cmd=on)  $SWITCH on >/dev/null ;;
-		# short delay so the answer still reaches a phone on this Wi-Fi
-		cmd=off) $SWITCH off 2 >/dev/null ;;
+		cmd=on)   $SWITCH on >/dev/null ;;
+		cmd=off)  $SWITCH off 2 >/dev/null ;;
+		cmd=low)  $SWITCH mode low 2 >/dev/null ;;
+		cmd=full) $SWITCH mode full 2 >/dev/null ;;
 	esac
 fi
 
 wifi=$($SWITCH state)
 status=$($SWITCH status)
+mode=$($SWITCH mode)
 
 # router name (System -> Hostname), only safe characters for JSON
 name="$(uci -q get system.@system[0].hostname || cat /proc/sys/kernel/hostname)"
@@ -27,4 +32,4 @@ name="$(printf '%s' "$name" | tr -cd 'A-Za-z0-9._ -')"
 printf 'Content-Type: application/json\r\n'
 printf 'Access-Control-Allow-Origin: *\r\n'
 printf 'Cache-Control: no-store\r\n\r\n'
-printf '{"wifi":"%s","status":"%s","name":"%s"}\n' "$wifi" "$status" "$name"
+printf '{"wifi":"%s","status":"%s","mode":"%s","name":"%s"}\n' "$wifi" "$status" "$mode" "$name"

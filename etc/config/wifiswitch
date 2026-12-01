@@ -1,0 +1,27 @@
+# /etc/config/wifiswitch - settings for /usr/sbin/wifi-switch
+#
+# Two modes:
+#   full = all radios in full_radios on, at the maximum power the driver allows
+#   low  = only the radios in low_radios on, at the power given in low_txpower (dBm)
+# The web page switches between them; on the router: wifi-switch mode low|full
+#
+# Find your radios with:  uci show wireless | grep '=wifi-device'
+# The example below is for a Linksys Velop WHW03 V2:
+#   radio0 = 5 GHz (channel 100, needs a radar check), radio1 = 2.4 GHz, radio2 = 5 GHz (channel 36)
+
+config wifiswitch 'main'
+	option wifi 'on'                # on or off; set by wifi-switch on/off (page, button)
+	option mode 'full'              # full or low; set by wifi-switch mode (page)
+
+	list full_radios 'radio0'
+	list full_radios 'radio1'
+	list full_radios 'radio2'
+
+	list low_radios 'radio1'
+	list low_radios 'radio2'
+	list low_txpower 'radio1=14'
+	list low_txpower 'radio2=17'
+
+	# beacons per radio in low mode, in units of about 1 ms (100 = standard, about 10 per second).
+	# Empty = leave the standard value.
+	option low_beacon_int ''

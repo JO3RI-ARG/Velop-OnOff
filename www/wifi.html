@@ -83,6 +83,15 @@
   .switch:disabled { opacity: .5; cursor: default; }
   .switch.busy::after { animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(52,199,89,.25); } }
+
+  /* second setting: low power, as a row like in iOS Settings */
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px;
+         margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--track-off); text-align: left; }
+  .row .label { font-size: 17px; font-weight: 600; }
+  .row .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .switch.small { width: 51px; height: 31px; border-radius: 16px; flex: none; }
+  .switch.small::after { top: 2px; left: 2px; width: 27px; height: 27px; }
+  .switch.small[aria-checked="true"]::after { transform: translateX(20px); }
 </style>
 </head>
 <body>
@@ -95,6 +104,14 @@
     <h1><span id="led" class="led hidden" title="Router LED"></span><span id="state">&nbsp;</span></h1>
     <button id="switch" class="switch" role="switch" aria-checked="false"
             aria-label="Wi-Fi" disabled onclick="toggle()"></button>
+    <div class="row">
+      <div>
+        <div class="label">Low power</div>
+        <div class="sub" id="mode-sub">&nbsp;</div>
+      </div>
+      <button id="mode" class="switch small" role="switch" aria-checked="false"
+              aria-label="Low power" disabled onclick="toggleMode()"></button>
+    </div>
   </main>
 
 <script>
@@ -163,6 +180,11 @@ function show(d) {
   }
   $('state').textContent = title;
   $('hint').textContent = hint;
+  const low = d.mode === 'low';
+  $('mode').setAttribute('aria-checked', low);
+  $('mode').disabled = false;
+  $('mode').classList.remove('busy');
+  $('mode-sub').textContent = low ? 'Fewer radios, less transmit power' : 'All radios, full transmit power';
 }
 
 function lost() {
@@ -173,6 +195,8 @@ function lost() {
   setConn('lost');
   $('switch').disabled = true;
   $('switch').classList.remove('busy');
+  $('mode').disabled = true;
+  $('mode').classList.remove('busy');
   $('hint').textContent = 'Are you on the home network?';
 }
 
@@ -207,6 +231,30 @@ async function toggle() {
     : 'Switching on…';
   try {
     show(await api('?cmd=' + cmd, 'POST'));
+  } catch (e) {
+    lost();
+  }
+  busy = false;
+  schedule();
+}
+
+async function toggleMode() {
+  if (!current || busy) return;
+  busy = true;
+  const low = $('mode').getAttribute('aria-checked') !== 'true';
+  $('mode').setAttribute('aria-checked', low);
+  $('mode').disabled = true;
+  $('switch').disabled = true;
+  $('mode').classList.add('busy');
+  if (current === 'on') {
+    $('led').className = 'led starting';
+    $('hint').textContent = (low ? 'Switching to low power…' : 'Switching to full power…')
+      + ' The Wi-Fi restarts, this phone may lose the connection briefly.';
+  }
+  try {
+    const d = await api('?cmd=' + (low ? 'low' : 'full'), 'POST');
+    show(d);
+    if (d.wifi === 'off') $('hint').textContent = 'Saved. It applies when the Wi-Fi is switched on.';
   } catch (e) {
     lost();
   }

@@ -1,18 +1,19 @@
 #!/bin/sh
-# /usr/sbin/wifi-switch - switch all Wi-Fi radios on or off, with LED feedback
+# /usr/sbin/wifi-switch - switch the Wi-Fi on or off, and between full and low power, with LED feedback
 #
-#   wifi-switch on|off|toggle [delay]   switch; delay = seconds before the radios really change
-#   wifi-switch state                   saved setting: on or off
+#   wifi-switch on|off|toggle [delay]   Wi-Fi on or off; delay = seconds before the radios really change
+#   wifi-switch mode low|full [delay]   low or full power (see /etc/config/wifiswitch)
+#   wifi-switch mode                    print the mode: low or full
+#   wifi-switch state                   saved Wi-Fi setting: on or off
 #   wifi-switch status                  real state: on, off, starting, stopping or error
 #   wifi-switch led                     set the LED to match the current setting (used at boot)
 #
 # Router LED (only the red and green LEDs are used; any other LED, e.g. blue, is left alone):
 #   red blinking (dimmed), stays on     Wi-Fi off
 #   yellow blinking                     radios starting or stopping
-#   green blinking for 5 seconds        all radios really on; then red and green go off again
+#   green blinking for 5 seconds        the radios are really on; then red and green go off again
 #   yellow and red alternating          radios did not start or stop in time
 
-RADIOS="radio0 radio1 radio2"   # check with: uci show wireless | grep '=wifi-device'
 OFF_BRIGHTNESS=40               # brightness of the red blink while Wi-Fi is off (0-255)
 ON_SECONDS=5                    # green blink when the radios are really on
 TIMEOUT_ON=180                  # seconds to wait for the radios to start (DFS channels can be slow)
@@ -24,23 +25,88 @@ WATCH_MAX=900                   # after a timeout, keep checking up to this many
 LED_RED=""
 LED_GREEN=""
 
+CONF=wifiswitch
 LED_DIR=/sys/class/leds
 NET_DIR=/sys/class/net
 RUN=/var/run/wifi-switch
 
 mkdir -p "$RUN"
 
-# ---------- state ----------
+# ---------- settings ----------
 
-state() {
-	if [ "$(uci -q get wireless.${RADIOS%% *}.disabled)" = "1" ]; then echo off; else echo on; fi
+all_radios() {      # every Wi-Fi radio of this device
+	uci show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.=]*\)=wifi-device$/\1/p'
 }
 
-# number of radios that are really up: radio up and all its interfaces running
+mode() {
+	m=$(uci -q get $CONF.main.mode)
+	[ "$m" = "low" ] && echo low || echo full
+}
+
+full_radios() {
+	r=$(uci -q get $CONF.main.full_radios)
+	[ -n "$r" ] && echo $r || echo $(all_radios)
+}
+
+low_radios() {
+	r=$(uci -q get $CONF.main.low_radios)
+	[ -n "$r" ] && echo $r || full_radios
+}
+
+active_radios() {   # the radios that are on when the Wi-Fi is on, in the current mode
+	if [ "$(mode)" = "low" ]; then low_radios; else full_radios; fi
+}
+
+inactive_radios() { # radios that must be off even when the Wi-Fi is on
+	act=" $(active_radios) "
+	for r in $(all_radios); do
+		case "$act" in *" $r "*) ;; *) printf '%s ' "$r" ;; esac
+	done
+}
+
+state() {
+	w=$(uci -q get $CONF.main.wifi)
+	if [ -z "$w" ]; then   # no setting yet: look at the first radio
+		first=$(full_radios); first=${first%% *}
+		[ "$(uci -q get wireless.$first.disabled)" = "1" ] && w=off || w=on
+	fi
+	[ "$w" = "off" ] && echo off || echo on
+}
+
+# write the Wi-Fi settings for the current state and mode (not applied until "wifi" runs)
+write_wireless() {
+	on=$(state); m=$(mode)
+	act=" $(active_radios) "
+	powers=" $(uci -q get $CONF.main.low_txpower) "
+	beacon=$(uci -q get $CONF.main.low_beacon_int)
+	for r in $(all_radios); do
+		case "$act" in *" $r "*) use=1 ;; *) use=0 ;; esac
+		if [ "$on" = "on" ] && [ $use = 1 ]; then
+			uci set wireless.$r.disabled=0
+		else
+			uci set wireless.$r.disabled=1
+		fi
+		p=""
+		if [ "$m" = "low" ]; then
+			case "$powers" in *" $r="*) p=${powers#* $r=}; p=${p%% *} ;; esac
+		fi
+		if [ -n "$p" ]; then uci set wireless.$r.txpower="$p"; else uci -q delete wireless.$r.txpower; fi
+		if [ "$m" = "low" ] && [ -n "$beacon" ]; then
+			uci set wireless.$r.beacon_int="$beacon"
+		else
+			uci -q delete wireless.$r.beacon_int
+		fi
+	done
+	uci commit wireless
+}
+
+# ---------- real state ----------
+
+# how many of the given radios are really up: radio up and all its interfaces running
 radios_up() {
 	st=$(ubus call network.wireless status 2>/dev/null)
 	n=0
-	for r in $RADIOS; do
+	for r in "$@"; do
 		[ "$(echo "$st" | jsonfilter -e "@.$r.up" 2>/dev/null)" = "true" ] || continue
 		ifs=$(echo "$st" | jsonfilter -e "@.$r.interfaces[*].ifname" 2>/dev/null)
 		[ -n "$ifs" ] || continue
@@ -55,15 +121,29 @@ radios_up() {
 	echo $n
 }
 
-radio_count() { set -- $RADIOS; echo $#; }
+count() { echo $#; }
+
+# 1 when the radios are where they should be for state $1 (on|off)
+settled() {
+	if [ "$1" = "on" ]; then
+		[ "$(radios_up $(active_radios))" -eq "$(count $(active_radios))" ] &&
+		[ "$(radios_up $(inactive_radios))" -eq 0 ] && echo 1 || echo 0
+	else
+		[ "$(radios_up $(all_radios))" -eq 0 ] && echo 1 || echo 0
+	fi
+}
 
 status() {
 	if [ -e "$RUN/error" ]; then echo error; return; fi
-	up=$(radios_up)
-	if [ "$(state)" = "on" ]; then
-		if [ "$up" -eq "$(radio_count)" ]; then echo on; else echo starting; fi
-	else
-		if [ "$up" -eq 0 ]; then echo off; else echo stopping; fi
+	s=$(state)
+	# still switching (the router's own check is not finished yet)
+	if [ -e "$RUN/busy" ]; then
+		[ "$s" = "on" ] && echo starting || echo stopping
+		return
+	fi
+	if [ "$(settled "$s")" = 1 ]; then echo "$s"
+	elif [ "$s" = "on" ]; then echo starting
+	else echo stopping
 	fi
 }
 
@@ -99,65 +179,87 @@ show_error()  { led_steady "$LED_RED" 255; led_blink "$LED_GREEN" 255; }      # 
 show_ok()     { led_off "$LED_RED"; led_blink "$LED_GREEN" 255; }
 show_normal() { led_off "$LED_RED"; led_off "$LED_GREEN"; }
 
-# ---------- watcher: apply, wait for the radios, show the result ----------
+# ---------- follow: apply, wait for the radios, show the result ----------
 
 follow() {   # target(on|off) delay apply(1|0)
 	target=$1 delay=$2 apply=$3
 	rm -f "$RUN/error"
 	show_busy
 	[ "$delay" -gt 0 ] && sleep "$delay"
-	[ "$apply" = 1 ] && wifi
+	# give the radios a moment to start changing, so the old state is not mistaken for the new one
+	[ "$apply" = 1 ] && { wifi; sleep 3; }
 	if [ "$target" = "on" ]; then timeout=$TIMEOUT_ON; else timeout=$TIMEOUT_OFF; fi
-	total=$(radio_count)
 	t=0
 	while [ $t -lt "$WATCH_MAX" ]; do
-		up=$(radios_up)
-		if [ "$target" = "on" ] && [ "$up" -eq "$total" ]; then
-			rm -f "$RUN/error"
-			logger -t wifi-switch "all radios are on"
-			show_ok; sleep "$ON_SECONDS"; show_normal
-			return
-		fi
-		if [ "$target" = "off" ] && [ "$up" -eq 0 ]; then
-			rm -f "$RUN/error"
-			logger -t wifi-switch "all radios are off"
-			show_off
+		if [ "$(settled "$target")" = 1 ]; then
+			rm -f "$RUN/error" "$RUN/busy"
+			logger -t wifi-switch "radios are $target ($(mode) power)"
+			if [ "$target" = "on" ]; then
+				show_ok; sleep "$ON_SECONDS"; show_normal
+			else
+				show_off
+			fi
 			return
 		fi
 		if [ $t -ge "$timeout" ] && [ ! -e "$RUN/error" ]; then
+			rm -f "$RUN/busy"
 			touch "$RUN/error"
-			logger -t wifi-switch "radios did not switch $target within $timeout seconds ($up of $total up)"
+			logger -t wifi-switch "radios did not switch $target within $timeout seconds"
 			show_error
 		fi
 		sleep 2; t=$((t + 2))
 	done
+	rm -f "$RUN/busy"
 }
 
-start_watch() {
+start_follow() {
 	if [ -s "$RUN/pid" ]; then kill "$(cat "$RUN/pid")" 2>/dev/null; fi
+	touch "$RUN/busy"
 	( follow "$@"; rm -f "$RUN/pid" ) </dev/null >/dev/null 2>&1 &
 	echo $! > "$RUN/pid"
+}
+
+save() {   # option value
+	[ -n "$(uci -q get $CONF.main)" ] || { touch /etc/config/$CONF; uci set $CONF.main=wifiswitch; }
+	uci set $CONF.main.$1="$2"
+	uci commit $CONF
 }
 
 # ---------- main ----------
 
 cmd=$1
-delay=${2:-0}
+case "$cmd" in
+	mode) arg=$2; delay=${3:-0} ;;
+	*)    arg="";  delay=${2:-0} ;;
+esac
 case "$delay" in ''|*[!0-9]*) delay=0 ;; esac
 
 case "$cmd" in
 	state)  state;  exit 0 ;;
 	status) status; exit 0 ;;
-	led)    start_watch "$(state)" 0 0; exit 0 ;;
+	led)    start_follow "$(state)" 0 0; exit 0 ;;
+	mode)
+		case "$arg" in
+			'')       mode; exit 0 ;;
+			low|full) ;;
+			*)        echo "usage: wifi-switch mode low|full [delay]" >&2; exit 1 ;;
+		esac
+		save mode "$arg"
+		write_wireless
+		rm -f "$RUN/error"
+		logger -t wifi-switch "mode $arg"
+		# with the Wi-Fi on the radios restart in the new mode; with the Wi-Fi off only the setting changes
+		if [ "$(state)" = "on" ]; then start_follow on "$delay" 1; fi
+		mode
+		exit 0 ;;
 	toggle) if [ "$(state)" = "on" ]; then cmd=off; else cmd=on; fi ;;
 	on|off) ;;
-	*)      echo "usage: wifi-switch on|off|toggle [delay] | state | status | led" >&2; exit 1 ;;
+	*)      echo "usage: wifi-switch on|off|toggle [delay] | mode [low|full] [delay] | state | status | led" >&2; exit 1 ;;
 esac
 
-if [ "$cmd" = "on" ]; then disabled=0; else disabled=1; fi
-for r in $RADIOS; do uci set wireless.$r.disabled=$disabled; done
-uci commit wireless
+save wifi "$cmd"
+write_wireless
 rm -f "$RUN/error"
-logger -t wifi-switch "Wi-Fi $cmd"
-start_watch "$cmd" "$delay" 1
+logger -t wifi-switch "Wi-Fi $cmd ($(mode) power)"
+start_follow "$cmd" "$delay" 1
 echo "$cmd"
