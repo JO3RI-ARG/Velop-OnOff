@@ -17,6 +17,18 @@ void ethernetBegin()
   client.setConnectionTimeout(CONNECT_TIMEOUT_MS);
 }
 
+// Close browser connections that have ended (closed or half-closed by the browser).
+// Called before anything takes a new socket: a socket that has ended is free for the W5100,
+// but still remembered in webSlot. If the NTP question or the access point took it first,
+// the later clean-up in webServe would close their socket instead.
+void netTidy()
+{
+  for (byte i = 0; i < WEB_SLOTS; i++)
+  {
+    if (webSlot[i] && !webSlot[i].connected()) webSlot[i].stop();
+  }
+}
+
 // Everything that goes out over TCP is collected in netBuf
 // and sent in pieces of NET_BUFFER_SIZE bytes (one TCP packet each, instead of one per byte).
 

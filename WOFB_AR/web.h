@@ -43,6 +43,17 @@ const char pageVersion[] PROGMEM = VERSION;
 const char pageRouter[] PROGMEM = "<br>Router: ";
 const char pageRouterOk[] PROGMEM = "answers";
 const char pageRouterSilent[] PROGMEM = "<b>silent</b>";
+const char pageNtp1[] PROGMEM = "<br>Time questions: ";
+const char pageNtp2[] PROGMEM = " sent, ";
+const char pageNtp3[] PROGMEM = " answered, ";
+const char pageNtp4[] PROGMEM = " not sent";
+const char pageLast[] PROGMEM = "<br>Last answer: ";
+const char pageNone[] PROGMEM = "none yet";
+const char pageAgo[] PROGMEM = " ago";
+const char pageRunning[] PROGMEM = "<br>Running for ";
+const char ageH[] PROGMEM = " h ";
+const char ageMin[] PROGMEM = " min";
+const char ageS[] PROGMEM = " s";
 const char pageCount[] PROGMEM = "<br>";
 const char pageOf[] PROGMEM = " of ";
 const char pageTable[] PROGMEM =
@@ -97,6 +108,61 @@ void webAddWord(byte n)
   netAddP((const char *)pgm_read_word(&logWords[n]));
 }
 
+// a duration: "3 h 12 min", "12 min" or "40 s"
+void webAddAge(unsigned long ms)
+{
+  unsigned long s = ms / 1000;
+  if (s < 60)
+  {
+    netAddNum(s);
+    netAddP(ageS);
+    return;
+  }
+  unsigned long m = s / 60;
+  if (m >= 60)
+  {
+    netAddNum(m / 60);
+    netAddP(ageH);
+    m %= 60;
+  }
+  netAddNum(m);
+  netAddP(ageMin);
+}
+
+// local time of day hh:mm:ss for a UTC time
+void webAddClock(unsigned long utc)
+{
+  timeSplit(timeLocal(utc));
+  netAdd2(tHour); netAdd(':'); netAdd2(tMinute); netAdd(':'); netAdd2(tSecond);
+}
+
+// how the time questions to the router went (to find out why it is silent)
+void webSendNtp()
+{
+  netAddP(pageNtp1);
+  netAddNum(ntpCountSent);
+  netAddP(pageNtp2);
+  netAddNum(ntpCountAnswered);
+  netAddP(pageNtp3);
+  netAddNum(ntpCountNotSent);
+  netAddP(pageNtp4);
+  netAddP(pageLast);
+  if (ntpCountAnswered == 0) netAddP(pageNone);
+  else
+  {
+    webAddAge(millis() - ntpLastAnswerAt);
+    netAddP(pageAgo);
+    if (ntpLastTime)
+    {
+      netAdd(' '); netAdd('(');
+      webAddClock(ntpLastTime);
+      netAdd(')');
+    }
+  }
+  netAddP(pageRunning);
+  webAddAge(millis());
+}
+
 // which lamp is lit: red = a problem (the red LED is on), yellow = switching, green = all is well
 byte webLampLit()
 {
@@ -131,6 +197,7 @@ void webSendHtml()
   netAddP(pageVersion);
   netAddP(pageRouter);
   netAddP((routerSilent || bootNoAnswer) ? pageRouterSilent : pageRouterOk);
+  webSendNtp();
   netAddP(pageCount);
   netAddNum(logCount);
   netAddP(pageOf);
@@ -231,6 +298,7 @@ void webAnswer(EthernetClient &web)
 // answered when its request arrives, and closed when it sends nothing for WEB_IDLE_MS.
 void webServe()
 {
+  netTidy();                                         // before accept() may open a new listening socket
   EthernetClient fresh = server.accept();            // a new connection, even before it sends anything
   if (fresh)
   {

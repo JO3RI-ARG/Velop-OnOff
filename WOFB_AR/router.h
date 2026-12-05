@@ -26,9 +26,11 @@ void routerResult(bool answered)
   if (routerMisses == ROUTER_MISSES_MAX) routerSilent = TRUE;
 }
 
+// one check = up to two questions: only when both go unanswered, it counts as a miss
 void routerAsk()
 {
   ntpGetTime();
+  if (ntpSent && !ntpAnswered) ntpGetTime();         // ask once more (new port)
   if (ntpSent) routerResult(ntpAnswered);
   else routerChecked = millis();                     // try again at the next check
 }

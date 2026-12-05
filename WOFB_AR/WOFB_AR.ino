@@ -32,7 +32,7 @@
   License: MIT : https://opensource.org/licenses/MIT
 */
 
-#define VERSION "0.3.9"          // the only place to change the version
+#define VERSION "0.3.11"          // the only place to change the version
 
 #include "globals.h"
 #include "led.h"

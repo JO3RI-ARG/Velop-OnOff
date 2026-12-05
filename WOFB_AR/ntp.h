@@ -6,6 +6,9 @@
 // Asks the NTP server for the time: at every long press, and every few minutes as a router check (router.h).
 // Nothing runs in between, so the Arduino's own clock never drifts away.
 // The answer is read byte by byte, so no 48-byte buffer is needed.
+// Each question uses a new local port (like other NTP clients do), so an answer can't
+// end up at a leftover socket on the same port. The W5100 keeps the answer in its own
+// memory until it is read, so the Arduino doesn't need to be fast, only to wait.
 //
 // Returns UTC in Unix seconds, or 0 when there is no trustworthy time:
 // no answer, or the server says its own clock is not synced
@@ -15,7 +18,14 @@ unsigned long ntpGetTime()
 {
   ntpSent = FALSE;
   ntpAnswered = FALSE;
-  if (!udp.begin(NTP_LOCAL_PORT)) return 0;          // no free socket: nothing sent, not the router's fault
+  netTidy();
+  unsigned int port = NTP_LOCAL_PORT + ntpPortStep;
+  ntpPortStep = (ntpPortStep + 1) % NTP_LOCAL_PORTS;
+  if (!udp.begin(port))                    // no free socket: nothing sent, not the router's fault
+  {
+    ntpCountNotSent++;
+    return 0;
+  }
 
   udp.beginPacket(ntpIp, NTP_PORT);
   udp.write((byte)0x1B);                             // LI 0, version 3, mode 3 (client)
@@ -24,8 +34,10 @@ unsigned long ntpGetTime()
   if (!ntpSent)
   {
     udp.stop();
+    ntpCountNotSent++;
     return 0;
   }
+  ntpCountSent++;
 
   unsigned long t = 0;
   unsigned long start = millis();
@@ -47,6 +59,12 @@ unsigned long ntpGetTime()
 
   if (t) t -= NTP_TO_UNIX;
   if (t < TIME_MIN_VALID) t = 0;                     // a clock before 2025 is wrong
+  if (ntpAnswered)
+  {
+    ntpCountAnswered++;
+    ntpLastAnswerAt = millis();
+    ntpLastTime = t;
+  }
   return t;
 }
 

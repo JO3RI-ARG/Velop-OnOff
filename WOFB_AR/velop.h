@@ -57,6 +57,7 @@ bool keyComplete(const char *key, byte matched)
 // TRUE when both keys were found
 bool velopRequest(byte request)
 {
+  netTidy();
   if (!client.connect(velopIp, VELOP_PORT))
   {
     client.stop();

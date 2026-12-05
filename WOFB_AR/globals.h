@@ -31,8 +31,9 @@
 
 //define the NTP client (the time is asked at every press, nothing runs in between)
 #define NTP_PORT                     123
-#define NTP_LOCAL_PORT               8888
-#define NTP_TIMEOUT_MS               1000UL
+#define NTP_LOCAL_PORT               8888      // first local port; each question uses the next one
+#define NTP_LOCAL_PORTS              16        // 8888 .. 8903, then round again
+#define NTP_TIMEOUT_MS               2000UL
 #define NTP_PACKET_SIZE              48
 #define NTP_TO_UNIX                  2208988800UL   // seconds from 1900 to 1970
 #define TIME_MIN_VALID               1735689600UL   // 2025-01-01: anything earlier is a wrong clock
@@ -153,8 +154,14 @@ unsigned long toggleSince = 0;       // millis() of the command
 unsigned long toggleAsked = 0;       // millis() of the last question
 bool toggleLastOk = FALSE;           // the Velop answered the last question
 
+byte ntpPortStep = 0;                // which local port the next NTP question uses
 bool ntpSent = FALSE;                // the last NTP question could be sent (a free socket was found)
 bool ntpAnswered = FALSE;            // the NTP server answered the last question (synced or not)
+unsigned int ntpCountSent = 0;       // since start-up, shown on the web page:
+unsigned int ntpCountAnswered = 0;   //   questions sent, answered,
+unsigned int ntpCountNotSent = 0;    //   and not sent (no free socket)
+unsigned long ntpLastAnswerAt = 0;   // millis() of the last answer
+unsigned long ntpLastTime = 0;       // UTC in that answer (0 = time unknown)
 bool routerSilent = FALSE;           // the router missed ROUTER_MISSES_MAX questions in a row
 bool bootNoAnswer = FALSE;           // the router has not answered since boot (red LED double flash)
 byte routerMisses = 0;
