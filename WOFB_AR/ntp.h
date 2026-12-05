@@ -5,7 +5,12 @@
 
 // Asks the NTP server for the time: at every long press, and every few minutes as a router check (router.h).
 // Nothing runs in between, so the Arduino's own clock never drifts away.
-// The answer is read byte by byte, so no 48-byte buffer is needed.
+// The question is built in a 48-byte buffer (on the stack, only during the question) and sent
+// with ONE udp.write(). The Ethernet library's UDP write adds its offset to the chip's write
+// pointer and then moves that pointer as well, so several small writes spread the bytes out:
+// the router then gets a garbled packet of over 1 KB. One write, like the official NTP example,
+// is the only safe way. The answer is read the same way, all 48 bytes at once, so the W5100
+// frees its receive memory (a partly read packet stays half-finished in the chip).
 // Each question uses a new local port (like other NTP clients do), so an answer can't
 // end up at a leftover socket on the same port. The W5100 keeps the answer in its own
 // memory until it is read, so the Arduino doesn't need to be fast, only to wait.
@@ -27,9 +32,11 @@ unsigned long ntpGetTime()
     return 0;
   }
 
+  byte packet[NTP_PACKET_SIZE];
+  memset(packet, 0, NTP_PACKET_SIZE);
+  packet[0] = 0x1B;                                  // LI 0, version 3, mode 3 (client)
   udp.beginPacket(ntpIp, NTP_PORT);
-  udp.write((byte)0x1B);                             // LI 0, version 3, mode 3 (client)
-  for (byte i = 1; i < NTP_PACKET_SIZE; i++) udp.write((byte)0);
+  udp.write(packet, NTP_PACKET_SIZE);                // one write, see above
   ntpSent = udp.endPacket();
   if (!ntpSent)
   {
@@ -45,10 +52,11 @@ unsigned long ntpGetTime()
   {
     if (udp.parsePacket() < NTP_PACKET_SIZE) continue;
     ntpAnswered = TRUE;                              // the router is there, even if its clock is not synced
-    byte flags = udp.read();                         // LI (2 bits), version (3 bits), mode (3 bits)
-    byte stratum = udp.read();
-    for (byte i = 2; i < 40; i++) udp.read();        // skip to the transmit time
-    for (byte i = 0; i < 4; i++) t = (t << 8) | udp.read();   // seconds since 1900
+    udp.read(packet, NTP_PACKET_SIZE);               // the whole answer at once
+    while (udp.available()) udp.read();              // a longer answer: read the rest too
+    byte flags = packet[0];                          // LI (2 bits), version (3 bits), mode (3 bits)
+    byte stratum = packet[1];
+    for (byte i = 40; i < 44; i++) t = (t << 8) | packet[i];  // transmit time, seconds since 1900
 
     if ((flags >> 6) == 3) t = 0;                    // LI 3: the server's clock is not synced
     if ((flags & 0x07) != 4) t = 0;                  // not a server answer
