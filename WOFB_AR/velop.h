@@ -53,14 +53,6 @@ bool keyComplete(const char *key, byte matched)
   return pgm_read_byte(&key[matched]) == 0;
 }
 
-void velopPrint()
-{
-  Serial.print(F("Velop: wifi "));
-  Serial.print((const __FlashStringHelper *)pgm_read_word(&wifiWords[wifiSetting - 1]));
-  Serial.print(F(", status "));
-  Serial.println((const __FlashStringHelper *)pgm_read_word(&wifiWords[wifiStatus - 1]));
-}
-
 // send one request and read the answer into wifiSetting and wifiStatus
 // TRUE when both keys were found
 bool velopRequest(byte request)
@@ -68,7 +60,6 @@ bool velopRequest(byte request)
   if (!client.connect(velopIp, VELOP_PORT))
   {
     client.stop();
-    Serial.println(F("Velop: no answer"));
     return FALSE;
   }
 
@@ -113,14 +104,9 @@ bool velopRequest(byte request)
   }
   client.stop();
 
-  if (((newSetting != WIFI_ON) && (newSetting != WIFI_OFF)) || (newStatus == WIFI_UNKNOWN))
-  {
-    Serial.println(F("Velop: no answer"));
-    return FALSE;
-  }
+  if (((newSetting != WIFI_ON) && (newSetting != WIFI_OFF)) || (newStatus == WIFI_UNKNOWN)) return FALSE;
   wifiSetting = newSetting;
   wifiStatus = newStatus;
-  velopPrint();
   return TRUE;
 }
 

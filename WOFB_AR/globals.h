@@ -15,7 +15,9 @@
 //define pins (Arduino Ethernet R3)
 #define PIN_BUTTON                   2    // push button to GND (internal pull-up)
 #define PIN_SD_CS                    4    // SD card chip select: no card, but keep the slot deselected
-#define PIN_LED                      9    // extra LED (PWM), also the board's own L9 LED
+#define PIN_LED_GREEN                3    // green LED (PWM)
+#define PIN_LED_RED                  5    // red LED (PWM)
+#define PIN_LED_YELLOW               9    // yellow LED (PWM), also the board's own L9 LED
 #define PIN_W5100_CS                 10   // Ethernet chip select
 
 //define the Velop web interface (www/cgi-bin/wifi in this repo)
@@ -35,6 +37,16 @@
 #define NTP_TO_UNIX                  2208988800UL   // seconds from 1900 to 1970
 #define TIME_MIN_VALID               1735689600UL   // 2025-01-01: anything earlier is a wrong clock
 
+//define the router check (see router.h)
+#define ROUTER_CHECK_MS              300000UL  // ask the router the time every 5 minutes
+#define ROUTER_MISSES_MAX            3         // this many missed answers in a row = router silent
+#define ROUTER_RETRY_MS              30000UL   // no answer since boot: ask every 30 s instead
+
+//define the boot test (see boot.h)
+#define BOOT_STEP_MS                 200       // each LED on this long, one after the other
+#define BOOT_MAX_MS                  30000UL   // wait this long for the router's first answer
+#define BOOT_OK_FLASHES              5         // green flashes when the router answered
+
 //define the time on the web page (the log itself is in UTC)
 #define TIME_OFFSET_MIN              0         // minutes from UTC in winter: 0 = Lisbon, 60 = Amsterdam
 #define TIME_EU_DST                  1         // 1 = EU summer time (last Sunday of March to last Sunday of October)
@@ -42,6 +54,8 @@
 //define the web server
 #define WEB_PORT                     80
 #define WEB_PATH_SIZE                12        // longest path we know: "/log.csv"
+#define WEB_SLOTS                    2         // browser connections kept at once (the W5100 has 4 sockets in total)
+#define WEB_IDLE_MS                  2000UL    // close a browser connection that sends nothing for this long
 
 //define the log in EEPROM (see logbook.h)
 #define LOG_MAGIC_0                  'W'
@@ -57,17 +71,19 @@
 #define DEBOUNCE_MS                  30
 #define LONG_PRESS_MS                1000UL    // held this long = long press
 #define BUTTON_NONE                  0
-#define BUTTON_SHORT                 1         // on release, shorter than LONG_PRESS_MS
-#define BUTTON_LONG                  2         // while still held, after LONG_PRESS_MS
+#define BUTTON_SHORT                 1         // on release, shorter than LONG_PRESS_MS: only ask
+#define BUTTON_LONG                  2         // while still held, after LONG_PRESS_MS: switch
 
-//define the LED
-#define LED_DIM                      40        // like the dimmed red LED on the Velop
+//define the LEDs, in the same order as ledPins[] in led.h
+#define LED_YELLOW                   0
+#define LED_GREEN                    1
+#define LED_RED                      2
+#define LED_COUNT                    3
+#define LED_PHASES                   4         // steps in one LED pattern (led.h)
 #define LED_FULL                     255
 #define LED_SHOW_MS                  5000UL    // how long a result is shown, then the LED goes dark
-#define LED_FOREVER                  0         // shown until the next press
-
-//define the serial port (only with an FTDI cable)
-#define SERIAL_BAUD                  9600
+#define LED_FADE_MS                  2500UL    // one fade in and out (2 in LED_SHOW_MS)
+#define LED_FOREVER                  0         // shown until changed
 
 //define Wi-Fi states, in the same order as the words in velop.h
 #define WIFI_UNKNOWN                 0
@@ -95,13 +111,13 @@
 
 //define LED patterns, in the same order as ledPatterns[] in led.h
 #define LED_PATTERN_DARK             0
-#define LED_PATTERN_WIFI_OFF         1
-#define LED_PATTERN_BUSY             2
-#define LED_PATTERN_WIFI_ON          3
-#define LED_PATTERN_ERROR            4
-#define LED_PATTERN_NO_VELOP         5
-#define LED_PATTERN_NO_ETHERNET      6
-#define LED_PATTERN_WAIT             7
+#define LED_PATTERN_ON               1
+#define LED_PATTERN_BLINK            2
+#define LED_PATTERN_FAST             3
+#define LED_PATTERN_SLOW_FLASH       4
+#define LED_PATTERN_FLICKER          5
+#define LED_PATTERN_DOUBLE           6
+#define LED_PATTERN_FADE             7         // brightness follows the clock, not the steps (led.h)
 
 // globals ///////////////////////////////////////////////////////////////////
 
@@ -119,6 +135,8 @@ static_assert(sizeof(LogEntry) == LOG_ENTRY_SIZE, "LogEntry must be LOG_ENTRY_SI
 EthernetClient client;               // to the Velop
 EthernetUDP udp;                     // to the NTP server
 EthernetServer server(WEB_PORT);     // the web page
+EthernetClient webSlot[WEB_SLOTS];   // browser connections waiting for their request
+unsigned long webSlotSince[WEB_SLOTS];
 bool ethernetOk = FALSE;             // W5100 found
 
 EthernetClient *netOut;              // where netAdd() sends to
@@ -135,6 +153,13 @@ unsigned long toggleSince = 0;       // millis() of the command
 unsigned long toggleAsked = 0;       // millis() of the last question
 bool toggleLastOk = FALSE;           // the Velop answered the last question
 
+bool ntpSent = FALSE;                // the last NTP question could be sent (a free socket was found)
+bool ntpAnswered = FALSE;            // the NTP server answered the last question (synced or not)
+bool routerSilent = FALSE;           // the router missed ROUTER_MISSES_MAX questions in a row
+bool bootNoAnswer = FALSE;           // the router has not answered since boot (red LED double flash)
+byte routerMisses = 0;
+unsigned long routerChecked = 0;     // millis() of the last question to the router
+
 byte logNext = 0;                    // next entry to write
 byte logCount = 0;                   // entries in the log
 
@@ -147,10 +172,12 @@ bool buttonLongDone = FALSE;         // the long press of this press is handled
 unsigned long buttonSince = 0;       // millis() of the last change as read
 unsigned long buttonDownAt = 0;      // millis() of the press
 
-byte ledPattern = LED_PATTERN_DARK;  // current pattern
-bool ledPhaseB = FALSE;              // which half of the pattern
-unsigned long ledSince = 0;          // millis() of the current half
-unsigned long ledShownAt = 0;        // millis() of ledShow()
-unsigned long ledFor = LED_FOREVER;  // then dark
+byte redAlarm = LED_PATTERN_DARK;    // problem from the last press, for the red LED
+
+byte ledPattern[LED_COUNT];          // current pattern per LED
+byte ledPhase[LED_COUNT];            // which step of the pattern
+unsigned long ledSince[LED_COUNT];   // millis() of the current step
+unsigned long ledShownAt[LED_COUNT]; // millis() of ledShow()
+unsigned long ledFor[LED_COUNT];     // then dark (LED_FOREVER: stays)
 
 #endif

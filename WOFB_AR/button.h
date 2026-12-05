@@ -4,8 +4,8 @@
 #include "globals.h"
 
 // Push button between D2 and GND, internal pull-up: LOW = pressed.
-//   BUTTON_SHORT  on release, when held shorter than LONG_PRESS_MS
-//   BUTTON_LONG   while still held, as soon as LONG_PRESS_MS is reached (nothing on release)
+//   BUTTON_SHORT  on release, when held shorter than LONG_PRESS_MS (only asks, switches nothing)
+//   BUTTON_LONG   while still held, as soon as LONG_PRESS_MS is reached (switches; nothing on release)
 
 byte buttonRead()
 {

@@ -15,13 +15,6 @@ void ethernetBegin()
   Ethernet.begin(myMac, myIp, myDns, myGateway, mySubnet);
   ethernetOk = (Ethernet.hardwareStatus() == EthernetW5100);
   client.setConnectionTimeout(CONNECT_TIMEOUT_MS);
-
-  if (ethernetOk)
-  {
-    Serial.print(F("IP "));
-    Serial.println(Ethernet.localIP());
-  }
-  else Serial.println(F("no W5100 found"));
 }
 
 // Everything that goes out over TCP is collected in netBuf

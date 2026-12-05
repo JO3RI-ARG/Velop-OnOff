@@ -3,7 +3,7 @@
 
 #include "globals.h"
 
-// Asks the NTP server for the time, once, at every press.
+// Asks the NTP server for the time: at every long press, and every few minutes as a router check (router.h).
 // Nothing runs in between, so the Arduino's own clock never drifts away.
 // The answer is read byte by byte, so no 48-byte buffer is needed.
 //
@@ -13,18 +13,26 @@
 
 unsigned long ntpGetTime()
 {
-  if (!udp.begin(NTP_LOCAL_PORT)) return 0;
+  ntpSent = FALSE;
+  ntpAnswered = FALSE;
+  if (!udp.begin(NTP_LOCAL_PORT)) return 0;          // no free socket: nothing sent, not the router's fault
 
   udp.beginPacket(ntpIp, NTP_PORT);
   udp.write((byte)0x1B);                             // LI 0, version 3, mode 3 (client)
   for (byte i = 1; i < NTP_PACKET_SIZE; i++) udp.write((byte)0);
-  udp.endPacket();
+  ntpSent = udp.endPacket();
+  if (!ntpSent)
+  {
+    udp.stop();
+    return 0;
+  }
 
   unsigned long t = 0;
   unsigned long start = millis();
   while (millis() - start < NTP_TIMEOUT_MS)
   {
     if (udp.parsePacket() < NTP_PACKET_SIZE) continue;
+    ntpAnswered = TRUE;                              // the router is there, even if its clock is not synced
     byte flags = udp.read();                         // LI (2 bits), version (3 bits), mode (3 bits)
     byte stratum = udp.read();
     for (byte i = 2; i < 40; i++) udp.read();        // skip to the transmit time
@@ -39,9 +47,6 @@ unsigned long ntpGetTime()
 
   if (t) t -= NTP_TO_UNIX;
   if (t < TIME_MIN_VALID) t = 0;                     // a clock before 2025 is wrong
-
-  Serial.print(F("NTP "));
-  Serial.println(t);
   return t;
 }
 

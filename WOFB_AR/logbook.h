@@ -3,7 +3,7 @@
 
 #include "globals.h"
 
-// The log of every short press, in EEPROM (1024 bytes).
+// The log of every switch (long press), in EEPROM (1024 bytes).
 // (named logbook.h, not eeprom.h: on a Mac "#include <EEPROM.h>" would pick up a local eeprom.h)
 //
 //   byte 0-1   'W' 'O': there is a log
@@ -12,7 +12,7 @@
 //   byte 4-    LOG_ENTRIES entries of 6 bytes (LogEntry in globals.h), the oldest is overwritten first
 //
 // A cell lasts about 100,000 writes: bytes 2 and 3 change at every press,
-// so that is 100,000 presses (about 130 years at 2 presses a day).
+// so that is 100,000 switches (about 130 years at 2 a day).
 
 void logBegin()
 {
@@ -27,11 +27,7 @@ void logBegin()
     EEPROM.update(1, LOG_MAGIC_1);
     EEPROM.update(LOG_ADDR_NEXT, 0);
     EEPROM.update(LOG_ADDR_COUNT, 0);
-    Serial.println(F("log: new"));
   }
-  Serial.print(F("log: "));
-  Serial.print(logCount);
-  Serial.println(F(" entries"));
 }
 
 void logAdd(unsigned long time, byte button, byte result, unsigned long ms)
