@@ -1,0 +1,17 @@
+#!/bin/sh
+# /usr/sbin/internet-check - is the internet reachable from the router?
+# Run every minute by cron (see /etc/crontabs/root).
+# Pings Quad9 (also used for the encrypted DNS); a second address in case one doesn't answer.
+# busybox ping: -c 1 = one ping, -W 3 = wait at most 3 s; exit status 1 when no reply came back.
+# The result goes to /tmp (RAM), so the flash memory is not written every minute.
+
+STATE=/tmp/internet
+
+if ping -c 1 -W 3 9.9.9.9 >/dev/null 2>&1 || ping -c 1 -W 3 149.112.112.112 >/dev/null 2>&1; then
+	state=up
+else
+	state=down
+fi
+
+# write to a temporary file first, then rename: a reader never sees a half-written file
+echo "$state $(date +%s)" > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"

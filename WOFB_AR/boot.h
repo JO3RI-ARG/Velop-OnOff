@@ -38,7 +38,11 @@ void bootTest()
   if (!ethernetOk) return;           // the red LED flickers (led.h)
   // not answered (also when nothing could be sent): wait for the router, red double flash
   routerResult(answered);
-  if (answered) ledShow(LED_GREEN, LED_PATTERN_FAST, BOOT_OK_FLASHES * 300UL);   // FAST = 150 ms on, 150 ms off
+  if (answered)
+  {
+    ledShow(LED_GREEN, LED_PATTERN_FAST, BOOT_OK_FLASHES * 300UL);   // FAST = 150 ms on, 150 ms off
+    internetAsk();
+  }
   else bootNoAnswer = TRUE;
 }
 

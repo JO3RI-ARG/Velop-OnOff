@@ -1,0 +1,23 @@
+#!/bin/sh
+# /www/cgi-bin/internet - the result of /usr/sbin/internet-check, for the WOFB_AR Arduino
+#   GET -> up | down | unknown
+#   unknown: no result yet, or the last check is more than 10 minutes old (cron not running)
+
+STATE=/tmp/internet
+answer=unknown
+
+if read -r state when 2>/dev/null < "$STATE"; then
+	now=$(date +%s)
+	case "$when" in
+		''|*[!0-9]*) ;;
+		*)
+			if [ $((now - when)) -le 600 ]; then
+				case "$state" in up|down) answer=$state ;; esac
+			fi
+			;;
+	esac
+fi
+
+printf 'Content-Type: text/plain\r\n'
+printf 'Cache-Control: no-store\r\n\r\n'
+printf '%s\n' "$answer"

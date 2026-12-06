@@ -9,6 +9,8 @@
   The LEDs stay dark unless something happens: yellow = busy, green fading = Wi-Fi on,
   red fading = Wi-Fi off, red on/flashing = a problem (see led.h). The router is asked the time every 5 minutes;
   when it stops answering, the red LED blinks fast (see router.h).
+  The router also says whether the internet works (router/internet-check + router/internet);
+  internet down = yellow and red blinking together (see internet.h).
   The time of every switch comes from the NTP server on the router (see ntp.h).
   Boot test: the three LEDs run one after the other until the router answers,
   then green flashes 5 times; no answer within 30 s = red LED double-flashes until it does (see boot.h).
@@ -32,12 +34,13 @@
   License: MIT : https://opensource.org/licenses/MIT
 */
 
-#define VERSION "0.3.12"          // the only place to change the version
+#define VERSION "0.4.1"          // the only place to change the version
 
 #include "globals.h"
 #include "led.h"
 #include "W5100.h"
 #include "ntp.h"
+#include "internet.h"
 #include "router.h"
 #include "boot.h"
 #include "datetime.h"
@@ -55,7 +58,11 @@ void setup()
 
   logBegin();
   ethernetBegin();
-  if (ethernetOk) webBegin();
+  if (ethernetOk)
+  {
+    webBegin();                      // socket for the web page
+    ntpBegin();                      // socket for the time questions, stays open
+  }
   bootTest();                        // LEDs in sequence until the router answers
 }
 

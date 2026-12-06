@@ -31,8 +31,7 @@
 
 //define the NTP client (the time is asked at every press, nothing runs in between)
 #define NTP_PORT                     123
-#define NTP_LOCAL_PORT               8888      // first local port; each question uses the next one
-#define NTP_LOCAL_PORTS              16        // 8888 .. 8903, then round again
+#define NTP_LOCAL_PORT               8888      // the one UDP socket, opened once at start-up (ntp.h)
 #define NTP_TIMEOUT_MS               2000UL
 #define NTP_PACKET_SIZE              48
 #define NTP_TO_UNIX                  2208988800UL   // seconds from 1900 to 1970
@@ -43,6 +42,12 @@
 #define ROUTER_MISSES_MAX            3         // this many missed answers in a row = router silent
 #define ROUTER_RETRY_MS              30000UL   // no answer since boot: ask every 30 s instead
 
+//define the internet check (internet.h; the router does the checking, see router/internet-check)
+#define ROUTER_HTTP_PORT             80
+#define INTERNET_UNKNOWN             0         // not asked yet, or the router doesn't know (no answer, check too old)
+#define INTERNET_UP                  1
+#define INTERNET_DOWN                2
+
 //define the boot test (see boot.h)
 #define BOOT_STEP_MS                 200       // each LED on this long, one after the other
 #define BOOT_MAX_MS                  30000UL   // wait this long for the router's first answer
@@ -52,10 +57,18 @@
 #define TIME_OFFSET_MIN              0         // minutes from UTC in winter: 0 = Lisbon, 60 = Amsterdam
 #define TIME_EU_DST                  1         // 1 = EU summer time (last Sunday of March to last Sunday of October)
 
+//define the LED drawing under the logo on the web page (web.h)
+#define LED_ART_ROWS                 6         // rows of one drawn LED
+#define LED_ART_WIDTH                7         // characters per row
+#define LED_ART_COLOUR               4         // the first 4 rows take the LED's colour (rim and legs don't)
+#define LED_ART_INDENT               11        // spaces before the first LED: centred under the 57-wide logo
+#define LED_ART_GAP                  7         // spaces between the LEDs
+
 //define the web server
 #define WEB_PORT                     80
 #define WEB_PATH_SIZE                12        // longest path we know: "/log.csv"
-#define WEB_SLOTS                    2         // browser connections kept at once (the W5100 has 4 sockets in total)
+#define WEB_SLOTS                    1         // browser connections kept at once. The W5100 has 4 sockets:
+                                               // web listening + NTP (always open) + 1 browser + the access point
 #define WEB_IDLE_MS                  2000UL    // close a browser connection that sends nothing for this long
 
 //define the log in EEPROM (see logbook.h)
@@ -154,15 +167,11 @@ unsigned long toggleSince = 0;       // millis() of the command
 unsigned long toggleAsked = 0;       // millis() of the last question
 bool toggleLastOk = FALSE;           // the Velop answered the last question
 
-byte ntpPortStep = 0;                // which local port the next NTP question uses
+bool ntpOpen = FALSE;                // the NTP socket is open
 bool ntpSent = FALSE;                // the last NTP question could be sent (a free socket was found)
 bool ntpAnswered = FALSE;            // the NTP server answered the last question (synced or not)
-unsigned int ntpCountSent = 0;       // since start-up, shown on the web page:
-unsigned int ntpCountAnswered = 0;   //   questions sent, answered,
-unsigned int ntpCountNotSent = 0;    //   and not sent (no free socket)
-unsigned long ntpLastAnswerAt = 0;   // millis() of the last answer
-unsigned long ntpLastTime = 0;       // UTC in that answer (0 = time unknown)
 bool routerSilent = FALSE;           // the router missed ROUTER_MISSES_MAX questions in a row
+byte internetState = INTERNET_UNKNOWN;   // what the router said about the internet
 bool bootNoAnswer = FALSE;           // the router has not answered since boot (red LED double flash)
 byte routerMisses = 0;
 unsigned long routerChecked = 0;     // millis() of the last question to the router

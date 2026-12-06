@@ -14,6 +14,9 @@ IPAddress myDns(192, 168, 100, 1);
 IPAddress mySubnet(255, 255, 255, 0);
 
 IPAddress velopIp(192, 168, 100, 2);       // the access point with wifi-switch installed
+IPAddress routerIp(192, 168, 100, 1);      // the router: its web server answers /cgi-bin/internet
 IPAddress ntpIp(192, 168, 100, 1);         // NTP server (OpenWrt: System -> Time Synchronization -> Provide NTP server)
+
+const char routerName[] PROGMEM = "router"; // name of the router on the web page ("router heartbeat healthy")
 
 #endif

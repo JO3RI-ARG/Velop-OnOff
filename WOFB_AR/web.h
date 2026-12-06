@@ -7,7 +7,7 @@
 #include "logbook.h"
 
 // A small web server, everything from PROGMEM, composed on the fly:
-//   /         the log as a page, newest first, local time, with live lamps and a manual
+//   /         logo with 3 live LEDs, router heartbeat, the log (newest first, local time) and a manual
 //   /log.csv  the log for the NAS, oldest first:  time_utc,button,result,seconds
 //             time_utc 0 = time unknown, seconds 255 = 255 or more
 
@@ -24,36 +24,54 @@ const char pageHead[] PROGMEM =
   "body{font:16px -apple-system,Helvetica,sans-serif;margin:1em;color:#222;background:#fff}"
   "@media(prefers-color-scheme:dark){body{color:#ddd;background:#111}a{color:#8af}}"
   "table{border-collapse:collapse}th,td{padding:.3em .8em;text-align:left;border-bottom:1px solid #8885}"
-  "td.n{text-align:right}pre{font:13px/1.15 Menlo,Consolas,monospace;margin:0 0 1em}"
+  "td.n{text-align:right}pre{font-family:Menlo,Consolas,monospace;font-size:min(13px,2.6vw);line-height:1;margin:0}"
+  ".w{display:inline-block}.c{text-align:center;margin:.8em 0 .3em}hr{border:0;border-top:1px solid;margin:0 0 1em}"
   "pre b{font-weight:normal}.r{color:#ff2020}.y{color:#ffb400}.g{color:#00c000}.o{color:#ccc}"
   "@media(prefers-color-scheme:dark){.o{color:#444}}"
   "summary{cursor:pointer;margin:1.5em 0 .5em;font-weight:bold}h3{font-size:1em;margin:1em 0 .3em}"
-  "</style></head><body><pre>\n"
-  "__        __  ___   _____  ____     ___\n"
-  "\\ \\      / / / _ \\ |  ___|| __ )   |(";
-// the live lamps go between these pieces (webAddLamp)
-const char pageLogo2[] PROGMEM = ")|\n \\ \\ /\\ / / | | | || |_   |  _ \\   |(";
-const char pageLogo3[] PROGMEM = ")|\n  \\ V  V /  | |_| ||  _|  | |_) |  |(";
-const char pageLogo4[] PROGMEM = ")|\n   \\_/\\_/    \\___/ |_|    |____/   |___|\n"
-  "</pre><p>Wi-Fi On/Off Button, version ";
-const char lampStart[] PROGMEM = "<b class=";
-const char lampEnd[] PROGMEM = ">" "\xE2\x97\x8F" "</b>";   // a full circle (UTF-8 for U+25CF)
-const char lampClass[LED_COUNT] PROGMEM = { 'y', 'g', 'r' };   // in the order of LED_YELLOW, LED_GREEN, LED_RED
+  "</style></head><body><div class=w><pre>\n";
+
+// The logo, compact: it only uses spaces and 8 block characters (U+2580..U+2593).
+// In UTF-8 each of those is E2 96 xx; only the last byte (xx, 0x80 and up) is stored here,
+// webAddArt() puts E2 96 in front while sending. 689 bytes instead of 1,621.
+const char pageLogo[] PROGMEM =
+  "\x84\x84\x84\x84\x84  \x84\x84\x84\x84\x84  \x84\x84\x84\x84\x84 \x84\x84\x84\x84\x84\x84\x84\x84\x84\x84\x84\x84 \x84\x84\x84\x84\x84\x84\x84\x84\x84\x84\x84 \x84\x84\x84\x84\x84\x84\x84\x84\x84\n"
+  "\x88   \x88  \x88   \x88  \x88   \x88 \x88          \x88 \x88         \x88 \x88        \x80\x84\n"
+  "\x88   \x88  \x88   \x88  \x88   \x88 \x88          \x88 \x88\x91        \x88 \x88          \x88\n"
+  "\x88\x91  \x88  \x88\x91  \x88  \x88\x91  \x88 \x88\x91  \x88\x80\x80\x84\x91  \x88 \x88\x91\x91\x91\x88\x80\x80\x80\x80\x80\x80 \x88\x91  \x88\x80\x84 \x91  \x88\n"
+  "\x88\x91\x91 \x88  \x88\x91\x91 \x88  \x88\x91\x91 \x88 \x88\x91\x91 \x88  \x88\x91\x91 \x88 \x88\x91\x91\x92\x80\x84\x84\x84\x84\x84  \x88\x91\x91\x91\x88  \x88\x91\x91 \x88\n"
+  "\x88\x91\x91\x91\x88  \x88\x91\x91\x91\x88  \x88\x91\x91\x91\x88 \x88\x91\x91\x91\x88  \x88\x91\x91\x91\x88 \x88\x91\x92\x92\x92\x92\x91\x91\x91\x88  \x88\x91\x92\x92\x88\x84\x84\x88\x91\x93\x80\n"
+  "\x88\x92\x92\x91\x88  \x88\x92\x92\x91\x88  \x88\x92\x92\x91\x88 \x88\x92\x92\x91\x88  \x88\x92\x92\x91\x88 \x88\x92\x92\x92\x92\x92\x92\x92\x91\x88  \x88\x92\x92\x92\x84\x84\x84\x84\x92\x80\x84\n"
+  "\x88\x93\x92\x92\x88  \x88\x93\x92\x92\x88  \x88\x93\x92\x92\x88 \x88\x93\x92\x92\x88  \x88\x93\x92\x92\x88 \x88\x93\x93\x92\x88\x80\x80\x80\x80\x80  \x88\x93\x92\x92\x88  \x88\x93\x92\x92\x84\n"
+  "\x88\x93\x93\x93\x88  \x88\x93\x93\x93\x88  \x88\x93\x93\x93\x88 \x88\x93\x93\x93\x88  \x88\x93\x93\x93\x88 \x88\x93\x93\x93\x88       \x88\x93\x93\x93\x88  \x88\x93\x93\x93\x88\n"
+  "\x88\x88\x93\x93\x80\x84\x84\x88\x88\x93\x93\x88\x84\x84\x88\x88\x93\x93\x88 \x88\x88\x93\x93\x80\x84\x84\x88\x88\x93\x93\x88 \x88\x93\x88\x88\x88       \x88\x88\x93\x93\x80\x84\x84\x80\x88\x93\x93\x88\n"
+  "\x88\x88\x88\x88\x88\x88\x88\x88\x88\x84\x88\x88\x88\x88\x88\x88\x88\x88\x88 \x88\x88\x88\x88\x88\x88\x88\x88\x88\x88\x88\x88 \x88\x88\x88\x88\x88       \x88\x88\x88\x88\x88\x88\x88\x88\x88\x88\x88\x88\n"
+  "\x88\x88\x88\x88\x88\x88\x88\x84\x80 \x80\x84\x88\x88\x88\x88\x88\x88\x88 \x88\x88\x88\x88\x88\x88\x88\x88\x88\x88\x88\x88 \x88\x88\x88\x88\x88       \x88\x88\x88\x88\x88\x88\x88\x88\x88\x84\x80\n";
+
+// One LED, drawn 3 times under the logo (webAddLeds), compact like the logo.
+// LED_ART_ROWS rows of LED_ART_WIDTH; the first LED_ART_COLOUR rows take the LED's colour.
+const char ledArt[] PROGMEM =
+  " \x84\x92\x92\x92\x84 "
+  "\x90\x91\x92\x92\x92\x93\x8C"
+  "\x90\x92\x92\x92\x93\x93\x8C"
+  "\x90\x93\x93\x93\x93\x88\x8C"
+  "\x80\x80\x80\x80\x80\x80\x80"
+  " \x90   \x8C ";
+const char ledArtStart[] PROGMEM = "<b class=";
+const char ledArtEnd[] PROGMEM = "</b>";
+const byte ledArtOrder[LED_COUNT] PROGMEM = { LED_GREEN, LED_YELLOW, LED_RED };   // left to right
+const char ledArtClass[LED_COUNT] PROGMEM = { 'y', 'g', 'r' };   // in the order of LED_YELLOW, LED_GREEN, LED_RED
+// the version line centred under the logo (the div is as wide as the logo), with a line under it
+const char pageInfo[] PROGMEM = "</pre><p class=c>Wi-Fi On/Off Button, version ";
+const char pageInfoEnd[] PROGMEM = "</p><hr></div><p>";
 const char pageVersion[] PROGMEM = VERSION;
-const char pageRouter[] PROGMEM = "<br>Router: ";
-const char pageRouterOk[] PROGMEM = "answers";
-const char pageRouterSilent[] PROGMEM = "<b>silent</b>";
-const char pageNtp1[] PROGMEM = "<br>Time questions: ";
-const char pageNtp2[] PROGMEM = " sent, ";
-const char pageNtp3[] PROGMEM = " answered, ";
-const char pageNtp4[] PROGMEM = " not sent";
-const char pageLast[] PROGMEM = "<br>Last answer: ";
-const char pageNone[] PROGMEM = "none yet";
-const char pageAgo[] PROGMEM = " ago";
-const char pageRunning[] PROGMEM = "<br>Running for ";
-const char ageH[] PROGMEM = " h ";
-const char ageMin[] PROGMEM = " min";
-const char ageS[] PROGMEM = " s";
+const char pageHeartbeat[] PROGMEM = " heartbeat ";
+const char pageHealthy[] PROGMEM = "<b>healthy</b>";
+const char pageSilent[] PROGMEM = "<b>silent</b>";
+const char pageInternet[] PROGMEM = "<br>Internet ";
+const char pageUp[] PROGMEM = "<b>up</b>";
+const char pageDown[] PROGMEM = "<b>down</b>";
+const char pageUnknown[] PROGMEM = "<b>unknown</b>";
 const char pageCount[] PROGMEM = "<br>";
 const char pageOf[] PROGMEM = " of ";
 const char pageTable[] PROGMEM =
@@ -83,10 +101,12 @@ const char pageEnd[] PROGMEM =
   "<tr><td class=r>red</td><td>Slow flash</td><td>The access point does not answer (until the next press)</td></tr>"
   "<tr><td class=r>red</td><td>Fast blinking</td><td>The router is silent (no answer for 15 min)</td></tr>"
   "<tr><td class=r>red</td><td>Flicker</td><td>No network chip found</td></tr>"
+  "<tr><td><span class=y>yellow</span> + <span class=r>red</span></td><td>Blinking together</td><td>The internet is down</td></tr>"
   "<tr><td>all dark</td><td></td><td>Nothing to report</td></tr></table>"
-  "<h3>Lamps on this page</h3><table>"
+  "<h3>LEDs on this page</h3><table>"
   "<tr><td class=g>green</td><td>All is well</td></tr>"
   "<tr><td class=y>yellow</td><td>The radios are switching right now</td></tr>"
+  "<tr><td><span class=y>yellow</span> + <span class=r>red</span></td><td>The internet is down</td></tr>"
   "<tr><td class=r>red</td><td>A problem (red LED on, flashing or flickering, not fading)</td></tr></table>"
   "</details></body></html>";
 const char pageMore[] PROGMEM = "+";
@@ -108,74 +128,64 @@ void webAddWord(byte n)
   netAddP((const char *)pgm_read_word(&logWords[n]));
 }
 
-// a duration: "3 h 12 min", "12 min" or "40 s"
-void webAddAge(unsigned long ms)
+// one character of compact block art (see pageLogo): bytes 0x80 and up get E2 96 in front
+void webAddArtChar(char c)
 {
-  unsigned long s = ms / 1000;
-  if (s < 60)
+  if (c & 0x80)
   {
-    netAddNum(s);
-    netAddP(ageS);
-    return;
+    netAdd((char)0xE2);
+    netAdd((char)0x96);
   }
-  unsigned long m = s / 60;
-  if (m >= 60)
-  {
-    netAddNum(m / 60);
-    netAddP(ageH);
-    m %= 60;
-  }
-  netAddNum(m);
-  netAddP(ageMin);
+  netAdd(c);
 }
 
-// local time of day hh:mm:ss for a UTC time
-void webAddClock(unsigned long utc)
+// len characters of block art from PROGMEM
+void webAddArt(const char *art, byte len)
 {
-  timeSplit(timeLocal(utc));
-  netAdd2(tHour); netAdd(':'); netAdd2(tMinute); netAdd(':'); netAdd2(tSecond);
+  for (byte i = 0; i < len; i++) webAddArtChar(pgm_read_byte(art + i));
 }
 
-// how the time questions to the router went (to find out why it is silent)
-void webSendNtp()
+// the whole logo, up to its end (0)
+void webAddLogo()
 {
-  netAddP(pageNtp1);
-  netAddNum(ntpCountSent);
-  netAddP(pageNtp2);
-  netAddNum(ntpCountAnswered);
-  netAddP(pageNtp3);
-  netAddNum(ntpCountNotSent);
-  netAddP(pageNtp4);
-  netAddP(pageLast);
-  if (ntpCountAnswered == 0) netAddP(pageNone);
-  else
+  const char *p = pageLogo;
+  char c;
+  while ((c = pgm_read_byte(p++)) != 0) webAddArtChar(c);
+}
+
+// which LEDs are lit on the page (bit per LED): red = a problem (the red LED is on),
+// yellow + red = internet down, yellow = switching, green = all is well
+byte webLampsLit()
+{
+  if (ledRedProblem() && !ledInternetShown()) return 1 << LED_RED;   // not the timed Wi-Fi-off fade
+  if (internetState == INTERNET_DOWN) return (1 << LED_YELLOW) | (1 << LED_RED);
+  if (toggleState == TOGGLE_FOLLOW) return 1 << LED_YELLOW;
+  return 1 << LED_GREEN;
+}
+
+// 3 LEDs side by side under the logo, the lit one in its colour, the others grey
+void webAddLeds()
+{
+  byte lit = webLampsLit();
+  for (byte row = 0; row < LED_ART_ROWS; row++)
   {
-    webAddAge(millis() - ntpLastAnswerAt);
-    netAddP(pageAgo);
-    if (ntpLastTime)
+    netAdd('\n');
+    for (byte i = 0; i < LED_ART_INDENT; i++) netAdd(' ');
+    for (byte n = 0; n < LED_COUNT; n++)
     {
-      netAdd(' '); netAdd('(');
-      webAddClock(ntpLastTime);
-      netAdd(')');
+      byte led = pgm_read_byte(&ledArtOrder[n]);
+      if (n) for (byte i = 0; i < LED_ART_GAP; i++) netAdd(' ');
+      bool colour = (row < LED_ART_COLOUR);
+      if (colour)
+      {
+        netAddP(ledArtStart);
+        netAdd((lit & (1 << led)) ? (char)pgm_read_byte(&ledArtClass[led]) : 'o');   // 'o' = grey, not lit
+        netAdd('>');
+      }
+      webAddArt(ledArt + row * LED_ART_WIDTH, LED_ART_WIDTH);
+      if (colour) netAddP(ledArtEnd);
     }
   }
-  netAddP(pageRunning);
-  webAddAge(millis());
-}
-
-// which lamp is lit: red = a problem (the red LED is on), yellow = switching, green = all is well
-byte webLampLit()
-{
-  if (ledRedProblem()) return LED_RED;                // not the timed Wi-Fi-off fade
-  if (toggleState == TOGGLE_FOLLOW) return LED_YELLOW;
-  return LED_GREEN;
-}
-
-void webAddLamp(byte led, byte lit)
-{
-  netAddP(lampStart);
-  netAdd((led == lit) ? (char)pgm_read_byte(&lampClass[led]) : 'o');   // 'o' = grey, not lit
-  netAddP(lampEnd);
 }
 
 void webBegin()
@@ -186,18 +196,19 @@ void webBegin()
 void webSendHtml()
 {
   netAddP(httpHtml);
-  byte lit = webLampLit();
   netAddP(pageHead);
-  webAddLamp(LED_RED, lit);
-  netAddP(pageLogo2);
-  webAddLamp(LED_YELLOW, lit);
-  netAddP(pageLogo3);
-  webAddLamp(LED_GREEN, lit);
-  netAddP(pageLogo4);
+  webAddLogo();
+  webAddLeds();
+  netAddP(pageInfo);
   netAddP(pageVersion);
-  netAddP(pageRouter);
-  netAddP((routerSilent || bootNoAnswer) ? pageRouterSilent : pageRouterOk);
-  webSendNtp();
+  netAddP(pageInfoEnd);
+  netAddP(routerName);
+  netAddP(pageHeartbeat);
+  netAddP((routerSilent || bootNoAnswer) ? pageSilent : pageHealthy);
+  netAddP(pageInternet);
+  if (internetState == INTERNET_UP) netAddP(pageUp);
+  else if (internetState == INTERNET_DOWN) netAddP(pageDown);
+  else netAddP(pageUnknown);
   netAddP(pageCount);
   netAddNum(logCount);
   netAddP(pageOf);
