@@ -4,6 +4,7 @@ Switch all Wi-Fi radios of an OpenWrt router or access point on and off:
 
 - from a **web page** with one iOS-style switch, which also shows the current state,
 - or with a **short press of the router's reset button**.
+- or with a **separate button on an Arduino** anywhere on the network ([WOFB_AR](WOFB_AR/README.md)).
 
 A second switch on the page chooses between **full power** (all radios, maximum transmit power) and
 **low power** (fewer radios, less transmit power), so you can go back to the original settings with
@@ -301,6 +302,21 @@ Do step 2 **before** step 3. If your device has no button called `reset`, do not
 
 **Test:** press the button briefly. The LED blinks yellow, then red (off) or green (on).
 `logread | grep wifi-switch` shows every switch and when the radios were really on or off.
+
+## External button on an Arduino (optional)
+
+[`WOFB_AR`](WOFB_AR/README.md) (Wifi On/Off Button for ARduino) is a separate button with three LEDs,
+on an Arduino Ethernet anywhere on the network. It uses the same `/cgi-bin/wifi` as the web page, so
+the access point needs nothing extra:
+
+- **short press** shows the Wi-Fi state, **hold 1 second** switches it,
+- every switch is logged with date and time (NTP from the router) and shown on its own small web page,
+  also as `log.csv`,
+- it also shows whether the router answers and whether the internet works
+  (with two small scripts on the router).
+
+Handy when the access point is out of reach, or when the Wi-Fi is off and no phone can reach the page.
+See [WOFB_AR/README.md](WOFB_AR/README.md) for the parts, the wiring and the installation.
 
 ## Good to know
 
